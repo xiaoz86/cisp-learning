@@ -1,0 +1,21 @@
+{
+  "source": {
+    "id": "",
+    "name": "示例模板，请替换为原题源名称",
+    "year": 2026,
+    "version": "2026-01",
+    "url": ""
+  },
+  "questions": [
+    {
+      "id": "q001",
+      "group": "q001",
+      "topicId": "recovery-objectives",
+      "usage": "practice",
+      "prompt": "请用获准导入的原题替换整条记录。",
+      "options": ["选项 A", "选项 B", "选项 C", "选项 D"],
+      "answer": "A",
+      "explanation": "请填写可核对的解析与依据。"
+    }
+  ]
+}

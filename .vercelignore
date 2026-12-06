@@ -1,0 +1,7 @@
+.env*
+*.db
+*.db-*
+node_modules
+dist
+test
+*.md

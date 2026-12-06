@@ -1,0 +1,16 @@
+{
+  "id": "/",
+  "name": "CISP 研习室",
+  "short_name": "CISP 研习室",
+  "description": "CISP 个人备考与复盘",
+  "lang": "zh-CN",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f6f7fa",
+  "theme_color": "#f6f7fa",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
