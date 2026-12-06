@@ -32,13 +32,15 @@ npm run preview -- --port 4173
 
 应用也内置 8 道 OWASP 公开练习，选自 Krishna Vedala 在 2026 年发布的社区题库，覆盖访问授权及配置管理。中文译改题按 CC BY-SA 4.0 分发，题面附原题、作者与许可链接。[原题库固定版本](https://github.com/kvedala/owasp-quiz/blob/c952b9b220be7284bcf2a69663c55e177fcd3f1e/frontend/public/owasp_top10_2025_questions_final.json) · [许可](https://github.com/kvedala/owasp-quiz#license)
 
-## Vercel 和手机
+## Netlify 部署和手机
 
-在 Vercel 导入项目，使用仓库中的 Vite 构建配置及固定的正式 HTTPS 域名。手机用 Safari 或 Chrome 打开该域名，将应用添加到主屏幕，然后从主屏幕开始练习。第一次联网加载时等待“可离线练习”。iPhone 和 Android 真机验收见开发规划。
+在 Netlify 导入 GitHub 仓库，选择 `main` 分支。仓库中的 `netlify.toml` 指定构建命令、发布目录和函数目录。错题分析和加练分别使用同域名的 `/api/feedback` 和 `/api/plan`。项目也保留了 Vercel 部署入口。[Netlify 函数配置](https://docs.netlify.com/build/functions/configuration/)
+
+手机用 Safari 或 Chrome 打开固定的正式 HTTPS 域名，将应用添加到主屏幕。第一次联网加载时等待“可离线练习”。从本地预览或其他域名迁移时，在旧入口导出 SQLite 备份，再从新入口导入。
 
 ## 开启 DeepSeek 表达建议
 
-作答、错题和周报可独立使用。若需要 AI 表达建议，在本地复制 `.env.example` 为 `.env.local` 后填写以下变量。线上在 Vercel 项目设置中配置，并重新部署。
+作答、错题和周报可独立使用。本地启用 AI 时，复制 `.env.example` 为 `.env.local` 后填写以下变量。在 Netlify 项目环境变量中设置生产环境的值，确保 Functions 运行时可读取，再重新部署。
 
 | 服务端变量 | 值 |
 | --- | --- |
@@ -47,4 +49,4 @@ npm run preview -- --port 4173
 | `DEEPSEEK_MODEL` | 默认 `deepseek-flash` |
 | `TRAINING_ACCESS_TOKEN` | 另生成一个随机个人访问口令，例如用 `openssl rand -hex 24`，至少 32 字节 |
 
-保存一条复盘理由后，点“生成 AI 建议”，填入个人访问口令。自编题的题意、答案依据和本人解释会通过 Vercel 发给 DeepSeek，结果只在本机写入学习库。[DeepSeek 接口](https://api-docs.deepseek.com/) · [Vercel 项目环境变量](https://vercel.com/docs/environment-variables)
+保存一条复盘理由后，点“生成 AI 建议”，填入个人访问口令。自编题的题意、答案依据和本人解释会通过站点的服务端函数发给 DeepSeek，结果只在本机写入学习库。[DeepSeek 接口](https://api-docs.deepseek.com/) · [Netlify 项目环境变量](https://docs.netlify.com/build/environment-variables/overview/)
