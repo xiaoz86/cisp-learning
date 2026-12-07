@@ -1,4 +1,4 @@
-import { validImportedQuestions } from './question-bank.js';
+import { validImportedQuestions, validSelection } from './question-bank.js';
 import { domains } from './content.js';
 import { localDay, validAssessment } from './assessment.js';
 
@@ -51,8 +51,10 @@ function attemptValid(item) {
     && optional(item.ai, value => texts(value, ['wrongCause', 'grounding', 'rewrite', 'prompt']))
     && (item.external === true
       ? nonempty(item.source) && isText(item.ref) && item.verified === false
-      : nonempty(item.questionId) && nonempty(item.topicId) && nonempty(item.groupId)
-        && nonempty(item.version) && Number.isInteger(item.selected) && item.selected >= 0
+      : nonempty(item.questionId) && (item.verified ? nonempty(item.topicId) : isText(item.topicId))
+        && nonempty(item.groupId) && nonempty(item.version)
+        && (item.verified ? Number.isInteger(item.selected) && item.selected >= 0
+          : item.selected === null || validSelection(item.selected, 26))
         && typeof item.verified === 'boolean' && typeof item.delayed === 'boolean');
 }
 

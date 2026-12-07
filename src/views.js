@@ -1,8 +1,8 @@
 import { domains, topics, questions } from './content.js';
-import { questionBank } from './question-bank.js';
+import { questionBank, sourcePractice } from './question-bank.js';
 import { dailyPlan } from './daily-plan.js';
 import { externalQuestions } from './external-practice.js';
-import { causeLabels, dayKey, evidence, reviewGuidance, weeklyReport } from './learning.js';
+import { answerText, causeLabels, dayKey, evidence, referenceAnswerText, reviewGuidance, weeklyReport } from './learning.js';
 
 export const h = value => String(value ?? '').replace(/[&<>"']/g, character => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -112,22 +112,25 @@ function quizView(quiz, state) {
   const topic = findTopic(question.topicId);
   const helper = attempt ? reviewGuidance(question, attempt) : null;
   const nextReview = attempt ? dailyPlan(state).schedule.find(item => item.topicId === topic?.id) : null;
-  return `${heading(quiz.kind === 'retest' ? '换题复测' : quiz.kind === 'repeat' ? '错题重做' : '情境练习', h(domainName(question.domainId)) + ' · ' + h(topic?.name))}
+  const multiple = Array.isArray(question.answer);
+  const subtitle = topic ? `${h(domainName(question.domainId))} · ${h(topic.name)}` : '按来源练习';
+  const result = attempt?.correct === null ? '参考答案待核' : attempt?.correct ? '回答正确' : '本题待复盘';
+  return `${heading(quiz.kind === 'retest' ? '换题复测' : quiz.kind === 'repeat' ? '错题重做' : '情境练习', subtitle)}
     <section class="panel">
-      <div class="panel-heading"><span class="pill">${question.year ? h(question.sourceLabel) + ' · ' + h(question.year) + ' 年 · 本机导入' : h(question.origin || '自编模拟') + ' · 单项选择'}</span><button class="btn ghost tiny" data-action="end-quiz">返回今日练习</button></div>
+      <div class="panel-heading"><span class="pill">${question.year ? `${h(question.sourceLabel)} · ${h(question.year)} 年 · ${h(question.originalId)}` : h(question.origin || '自编模拟')} · ${multiple ? '多项选择' : question.options.length ? '单项选择' : '原题资料'}</span><button class="btn ghost tiny" data-action="end-quiz">${quiz.practiceSource ? '返回考试地图' : '返回今日练习'}</button></div>
       <h2 class="question-title">${h(question.prompt)}</h2>
       ${question.license ? `<p class="minitext muted">${h(question.publisher)} · ${h(question.translationNote)} ${source(question.sourceUrl, '原题')} · ${source(question.licenseUrl, question.license)}</p>` : ''}
-      ${attempt ? `<div class="feedback ${attempt.correct ? 'good' : 'bad'}"><h3>${attempt.correct ? '回答正确' : '本题待复盘'}</h3>
-          <p>你的答案：${h(question.options[attempt.selected])} · 参考答案：${h(question.options[question.answer])}</p>
-          <p><strong>考察知识点</strong>　${h(topic?.name)}${nextReview ? ` · 下次复习 ${h(nextReview.dueDay)}` : ''}</p>
+      ${attempt ? `<div class="feedback ${attempt.correct === null ? '' : attempt.correct ? 'good' : 'bad'}"><h3>${result}</h3>
+          <p>你的答案：${h(answerText(question, attempt.selected))} · 参考答案：${h(referenceAnswerText(question))}</p>
+          ${topic ? `<p><strong>考察知识点</strong>　${h(topic.name)}${nextReview ? ` · 下次复习 ${h(nextReview.dueDay)}` : ''}</p>` : ''}
           <p>${h(question.explanation)}</p><p class="minitext">${source(question.sourceUrl, question.sourceLabel)}${question.referenceUrl ? ' · ' + source(question.referenceUrl, '知识点依据') : ''}</p></div>
           ${reviewEditor(attempt, helper, !question?.year && !question?.license)}
-          <div class="buttons"><button class="btn primary" data-action="start">下一道</button><button class="btn ghost" data-action="nav" data-id="review">查看复盘</button></div>`
+          <div class="buttons"><button class="btn primary" ${quiz.practiceSource ? `data-action="source-practice" data-id="${h(quiz.practiceSource)}"` : 'data-action="start"'}>下一道</button><button class="btn ghost" data-action="nav" data-id="review">查看复盘</button></div>`
       : `<form data-form="quiz" class="stack">
-          <fieldset class="rows"><legend>选择答案</legend>
-          ${question.options.map((option, i) => `<label class="option"><input type="radio" name="answer" value="${i}" required><span class="letter">${'ABCD'[i] || i+1}.</span> ${h(option)}</label>`).join('')}</fieldset>
-          <label>作答信心 <select name="confidence"><option value="">未选择</option><option value="sure">确定</option><option value="unsure">犹豫</option><option value="guess">猜测</option></select></label>
-          <div><button class="btn primary" type="submit">提交答案</button></div>
+          ${question.options.length ? `<fieldset class="rows"><legend>${multiple ? '选择所有正确答案' : '选择答案'}</legend>
+          ${question.options.map((option, i) => `<label class="option"><input type="${multiple ? 'checkbox' : 'radio'}" name="answer" value="${i}" ${multiple ? '' : 'required'}><span class="letter">${'ABCDEFGHIJKLMNOPQRSTUVWXYZ'[i]}.</span> ${h(option)}</label>`).join('')}</fieldset>
+          <label>作答信心 <select name="confidence"><option value="">未选择</option><option value="sure">确定</option><option value="unsure">犹豫</option><option value="guess">猜测</option></select></label>` : `<p>${source(question.sourceUrl, '打开原题资料')}</p>`}
+          <div><button class="btn primary" type="submit">${question.options.length ? '提交答案' : '标为已查看'}</button></div>
         </form>`}
     </section>`;
 }
@@ -188,7 +191,7 @@ export function reviewView(state) {
         const current = findQuestion(attempt.questionId);
         const question = current?.version === attempt.version ? current : null;
         const snapshot = attempt.snapshot ?? (question && {
-          prompt: question.prompt, chosen: question.options[attempt.selected], answer: question.options[question.answer],
+          prompt: question.prompt, chosen: answerText(question, attempt.selected), answer: referenceAnswerText(question),
           explanation: question.explanation, sourceUrl: question.sourceUrl, sourceLabel: question.sourceLabel,
         });
         const helper = question ? reviewGuidance(question, attempt) : null;
@@ -222,6 +225,7 @@ export function mapView(state) {
   const bank = questionBank(state);
   const rows = evidence(state.attempts, dayKey(), bank);
   const imported = state.importedQuestions?.length ?? 0;
+  const sources = new Map((state.importedQuestions ?? []).map(q => [q.sourceId, q.sourceLabel]));
   return `${heading('考试地图', 'CISE / CISO · 2026 年 10 月版培训手册')}
     <div class="stack">
       <section class="panel"><div class="panel-heading"><h2>报名与考试规则</h2><button class="btn ghost tiny" data-action="profile">编辑备考资料</button></div>
@@ -239,12 +243,18 @@ export function mapView(state) {
       <section class="panel"><div class="panel-heading"><h2>练习题源</h2><button class="btn ghost tiny" data-action="import-questions">导入题库</button></div>
         <p>${imported ? `本机已导入 ${imported} 道题。` : '本机尚无导入题。官方公开目录暂未查到统一正式题库。'}</p>
         <p class="minitext">另外收录 ${externalQuestions.length} 道 OWASP 2025 公开练习，原题集于 2026 年发布。每题保留出处及许可。</p>
-        <p class="minitext">${source(catalogue, '测评中心公开目录')} · ${source('https://www.edusahoo.cn/detail/6546.html', '赛虎 2026 年 12 月机构模拟题说明')}</p>
+        <p class="minitext">${source(catalogue, '测评中心公开目录')} · ${source('https://me.51cto.com/p/22981.html?s=i', '51CTO 模拟题在线练习')}</p>
+        ${sources.size ? `<p class="minitext muted">未逐题复核的题可按题源练习和记录错题，有答案时按题源判分。知识域掌握度使用已复核题。</p>
+          ${[...sources].map(([id, label]) => {
+            const rows = sourcePractice(state, id);
+            const done = rows.filter(item => item.done).length;
+            return task('▤', h(label), `已练 ${done} / ${rows.length} 道`, done < rows.length ? 'source-practice' : '', done ? '继续练习' : '开始练习', id);
+          }).join('')}` : ''}
       </section>
       <section class="panel"><div class="panel-heading"><h2>14 个知识域</h2><small>${questions.length} 道自编模拟题</small></div>
         <div class="domain-grid">${domains.map(domain => {
           const topic = topics.find(item => item.domainId === domain.id);
-          const practices = bank.filter(question => question.domainId === domain.id && question.usage === 'practice').length;
+          const practices = bank.filter(question => question.domainId === domain.id && question.verified && question.usage === 'practice').length;
           return `<a class="domain available" href="#topic-${h(topic.id)}"><h3>${h(domain.name)}</h3><small>${practices} 道常规练习</small></a>`;
         }).join('')}</div>
       </section>

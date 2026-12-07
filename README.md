@@ -34,6 +34,8 @@ npm run preview -- --port 4173
 
 导入前核对题目的本机使用权限、映射考点和答案。系统按题源编号和原题号识别重复，遇到冲突会停止整批导入。导入题存入本机 SQLite，随备份迁移。
 
+一次可导入多个题源组成的 JSON 数组。在原题号下追加未经逐题复核的第三方练习时，将该题标为 `reviewOnly: true`，使用 `"B"` 记录单选、`["B", "D"]` 记录多选、`null` 记录待核答案。已复核的同号题优先保留。整批题可从考试地图按题源练习和继续，未复核的作答仅用于个人复盘。
+
 中国信息安全测评中心的公开目录未列出 2026 年 CISE/CISO 正式题库。机构题集需先取得具体文件及本机使用说明。可在原平台作答后通过“登记外部练习”记录题号和个人笔记。[官方资料目录](https://www.itsec.gov.cn/ryzc/rsqsxz/) · [赛虎 2026 年 12 月模拟题说明](https://www.edusahoo.cn/detail/6546.html)
 
 应用也内置 8 道 OWASP 公开练习，选自 Krishna Vedala 在 2026 年发布的社区题库，覆盖访问授权及配置管理。中文译改题按 CC BY-SA 4.0 分发，题面附原题、作者与许可链接。[原题库固定版本](https://github.com/kvedala/owasp-quiz/blob/c952b9b220be7284bcf2a69663c55e177fcd3f1e/frontend/public/owasp_top10_2025_questions_final.json) · [许可](https://github.com/kvedala/owasp-quiz#license)

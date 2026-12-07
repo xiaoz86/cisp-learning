@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { domains, questions } from '../src/content.js';
-import { importQuestions, questionBank } from '../src/question-bank.js';
-import { evidence, nextQuestion } from '../src/learning.js';
+import { importQuestions, questionBank, sourcePractice } from '../src/question-bank.js';
+import { evidence, gradeAnswer, nextQuestion } from '../src/learning.js';
 import { initialState, validateState } from '../src/state.js';
 
 const example = {
@@ -56,4 +56,31 @@ test('historical practice keeps its source year on import and in saved study dat
   assert(validateState({ ...initialState(), importedQuestions: result.items }));
   oldBank.source.year = '2022';
   assert.throws(() => importQuestions(JSON.stringify(oldBank)), /年份/);
+});
+
+test('a complete source retains reviewed items and supports multi-select and unknown answers', () => {
+  const archive = structuredClone(example);
+  archive.source.version = 'full';
+  archive.questions[0].reviewOnly = true;
+  archive.questions.push(
+    { ...example.questions[0], id: 'q2', reviewOnly: true, answer: ['E', 'B'],
+      options: ['一', '二', '三', '四', '五'] },
+    { id: 'q3', reviewOnly: true, prompt: '历史资料', options: [], answer: null, explanation: '原页未公布答案。' },
+  );
+  const reviewed = importQuestions(JSON.stringify(example));
+  const bundle = JSON.stringify([archive]);
+  const imported = importQuestions(bundle, reviewed.items);
+  assert.deepEqual([imported.added, imported.skipped, imported.items[0]], [2, 1, reviewed.items[0]]);
+  assert.equal(importQuestions(bundle, imported.items).added, 0);
+  const [, multi, unknown] = imported.items;
+  const attempt = { id: 'source-attempt', questionId: multi.id, topicId: multi.topicId, version: multi.version,
+    day: '2026-12-07', groupId: multi.groupId, selected: [4, 1], correct: true, confidence: '', cause: '',
+    seen: false, verified: false, delayed: false, reason: '', reasonApproved: false };
+  assert.equal(gradeAnswer(multi, attempt.selected, true), true);
+  assert.equal(gradeAnswer(multi, [4], true), false);
+  assert.equal(gradeAnswer(unknown, null, true), null);
+  const state = { ...initialState(), importedQuestions: imported.items, attempts: [attempt] };
+  assert(validateState(state));
+  assert.deepEqual(sourcePractice(state, 'test').map(item => item.done), [false, true, false]);
+  assert(!evidence(state.attempts, attempt.day, questionBank(state)).some(row => row.total > 0));
 });

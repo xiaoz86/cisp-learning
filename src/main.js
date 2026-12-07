@@ -2,9 +2,9 @@ import './styles.css';
 import { domains, questions, topics } from './content.js';
 import { answerAssessment, createAssessment } from './assessment.js';
 import { assessmentView } from './assessment-view.js';
-import { dayKey, gradeAnswer, nextQuestion } from './learning.js';
+import { answerText, dayKey, gradeAnswer, nextQuestion, referenceAnswerText } from './learning.js';
 import { initialState, validateState } from './state.js';
-import { importQuestions, questionBank } from './question-bank.js';
+import { importQuestions, questionBank, sourcePractice, validSelection } from './question-bank.js';
 import { dailyPlan } from './daily-plan.js';
 import { openStorage } from './storage.js';
 import { chrome, h, mapView, reviewView, todayView } from './views.js';
@@ -95,9 +95,9 @@ function dialogMarkup(title, content) {
   return dialog;
 }
 
-function choose(question, kind) {
+function choose(question, kind, practiceSource = '') {
   requireStorage();
-  quiz = { question, kind, id: crypto.randomUUID(), started: performance.now() };
+  quiz = { question, kind, practiceSource, id: crypto.randomUUID(), started: performance.now() };
   view = 'today';
   render(true);
 }
@@ -158,12 +158,11 @@ function externalDialog(mode) {
 }
 
 function importDialog() {
-  dialogMarkup('导入练习题库', `<p>请选择获准用于本机的单选题 JSON。题源年份按所用版本填写。</p>
+  dialogMarkup('导入练习题库', `<p>选择单个题库或合并题库的 JSON 文件。支持单选和多选，导入后在考试地图按来源练习。</p>
     <p><a href="/bank-template.json" download>下载题库模板</a></p>
     <details><summary>查看可用考点编号</summary><ul>${topics.map(topic => `<li><code>${h(topic.id)}</code> · ${h(topic.name)}</li>`).join('')}</ul></details>
     <form data-form="import-questions" class="stack">
       <label>题库文件<input type="file" name="bank" accept=".json,application/json" required></label>
-      <label class="option"><input type="checkbox" required>我已核对题源、答案和本机使用权限</label>
       <button class="btn primary" type="submit">导入到本机</button>
       <p role="alert" class="minitext" data-dialog-error></p>
     </form>`);
@@ -303,7 +302,16 @@ async function handleAction(action, id) {
       break;
     }
     case 'start': start(id); break;
-    case 'end-quiz': go('today'); break;
+    case 'source-practice': {
+      const next = sourcePractice(state, id).find(item => !item.done);
+      if (next) choose(next.question, 'practice', id);
+      else {
+        go('map');
+        tell('已完成该题源的首轮练习。');
+      }
+      break;
+    }
+    case 'end-quiz': go(quiz?.practiceSource ? 'map' : 'today'); break;
     case 'reload': location.reload(); break;
     case 'repeat': {
       const question = questionBank(state).find(q => q.id === id);
@@ -390,8 +398,11 @@ async function submit(form) {
   }
   if (action === 'quiz') {
     const { question, id: attemptId, kind, started } = quiz;
-    const selected = Number(get('answer'));
-    if (!data.has('answer') || !question.options[selected]) throw new Error('请先选择答案。');
+    const selections = data.getAll('answer').map(Number);
+    const selected = Array.isArray(question.answer) ? selections : selections[0] ?? null;
+    if ((question.options.length > 0 || selected !== null) && !validSelection(selected, question.options.length)) {
+      throw new Error('请先选择答案。');
+    }
     await commit(next => {
       if (next.attempts.some(item => item.id === attemptId)) return;
       const seen = next.attempts.some(item => item.groupId === question.groupId);
@@ -399,10 +410,10 @@ async function submit(form) {
         ...common, id: attemptId, questionId: question.id, topicId: question.topicId,
         version: question.version, groupId: question.groupId, selected,
         snapshot: {
-          prompt: question.prompt, chosen: question.options[selected], answer: question.options[question.answer],
+          prompt: question.prompt, chosen: answerText(question, selected), answer: referenceAnswerText(question),
           explanation: question.explanation, sourceUrl: question.sourceUrl, sourceLabel: question.sourceLabel,
         },
-        correct: gradeAnswer(question, selected), confidence: get('confidence'),
+        correct: gradeAnswer(question, selected, Boolean(question.sourceId)), confidence: get('confidence'),
         seen, verified: question.verified, delayed: kind === 'retest' && !seen,
         seconds: Math.floor((performance.now() - started) / 1000), reason: '', cause: '', reasonApproved: false,
       });

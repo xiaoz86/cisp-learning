@@ -15,10 +15,25 @@ export function addDays(day, count) {
   return value.toISOString().slice(0, 10)
 }
 
-export function gradeAnswer(question, selected) {
-  if (!question?.verified || !Number.isInteger(question.answer) || !Number.isInteger(selected) ||
+export function gradeAnswer(question, selected, checkSourceAnswer = false) {
+  if (!question || (!question.verified && !checkSourceAnswer)) return null
+  if (Array.isArray(question?.answer)) {
+    if (!Array.isArray(selected)) return null
+    return question.answer.length === selected.length && question.answer.every(index => selected.includes(index))
+  }
+  if (question?.answer === null) return null
+  if (!Number.isInteger(question.answer) || !Number.isInteger(selected) ||
       selected < 0 || selected >= question.options.length || question.answer < 0 || question.answer >= question.options.length) return null
   return selected === question.answer
+}
+
+export function answerText(question, answer) {
+  return (Array.isArray(answer) ? answer : [answer])
+    .map(index => question.options[index]).filter(Boolean).join('、') || '未选择'
+}
+
+export function referenceAnswerText(question) {
+  return question.answer === null ? '题源未提供可核对的答案' : answerText(question, question.answer)
 }
 
 // Classify in lifetime order before selecting a reporting window. Even an unscored
