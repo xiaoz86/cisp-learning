@@ -4,6 +4,7 @@ import { externalQuestions } from './external-practice.js';
 const topicById = new Map(topics.map(topic => [topic.id, topic]));
 const keyPart = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,60}$/.test(value);
 const textField = (value, limit) => typeof value === 'string' && value.trim().length > 0 && value.length <= limit;
+const validYear = value => Number.isInteger(value) && value >= 1000 && value <= 9999;
 
 function httpsUrl(value) {
   if (!textField(value, 500)) return false;
@@ -30,7 +31,7 @@ export function validImportedQuestions(items) {
     && question.groupId === `local:${question.sourceId}:${question.originalGroup}`
     && keyPart(question.sourceId) && keyPart(question.originalId) && keyPart(question.originalGroup)
     && question.domainId === topicById.get(question.topicId).domainId
-    && question.verified === true && question.year === 2026
+    && question.verified === true && validYear(question.year)
     && textField(question.version, 60) && httpsUrl(question.sourceUrl) && textField(question.sourceLabel, 120))
     && new Set(items.map(question => question.id)).size === items.length;
 }
@@ -47,10 +48,10 @@ export function importQuestions(text, existing = []) {
     throw new Error('请选择有效的 JSON 题库文件。');
   }
   const source = bank?.source;
-  if (!source || source.year !== 2026 || !keyPart(source.id) || !textField(source.name, 120)
+  if (!source || !validYear(source.year) || !keyPart(source.id) || !textField(source.name, 120)
       || !textField(source.version, 60) || !httpsUrl(source.url)
       || !Array.isArray(bank.questions) || bank.questions.length === 0) {
-    throw new Error('请按模板填写 2026 年题库的来源、版本、链接和题目。');
+    throw new Error('请按模板填写题源名称、四位年份、版本、链接和题目。');
   }
   const merged = new Map(existing.map(question => [question.id, question]));
   let added = 0;
@@ -69,7 +70,7 @@ export function importQuestions(text, existing = []) {
       domainId: topicById.get(entry.topicId).domainId, usage,
       prompt: entry.prompt.trim(), options: entry.options.map(option => option.trim()), answer,
       explanation: entry.explanation.trim(), sourceUrl: source.url, sourceLabel: source.name.trim(),
-      version: source.version.trim(), year: 2026, verified: true,
+      version: source.version.trim(), year: source.year, verified: true,
     };
     const previous = merged.get(question.id);
     if (previous) {

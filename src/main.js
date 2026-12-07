@@ -158,7 +158,7 @@ function externalDialog(mode) {
 }
 
 function importDialog() {
-  dialogMarkup('导入 2026 年题库', `<p>请选择获准用于本机的 2026 年单选题 JSON，核对题目版本、答案和考点后导入。</p>
+  dialogMarkup('导入练习题库', `<p>请选择获准用于本机的单选题 JSON。题源年份按所用版本填写。</p>
     <p><a href="/bank-template.json" download>下载题库模板</a></p>
     <details><summary>查看可用考点编号</summary><ul>${topics.map(topic => `<li><code>${h(topic.id)}</code> · ${h(topic.name)}</li>`).join('')}</ul></details>
     <form data-form="import-questions" class="stack">

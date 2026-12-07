@@ -47,3 +47,13 @@ test('conflicts or invalid rows reject the full file and preserve existing impor
   delete previousState.importedQuestions;
   assert(validateState(previousState));
 });
+
+test('historical practice keeps its source year on import and in saved study data', () => {
+  const oldBank = structuredClone(example);
+  oldBank.source.year = 2022;
+  const result = importQuestions(JSON.stringify(oldBank));
+  assert.equal(result.items[0].year, 2022);
+  assert(validateState({ ...initialState(), importedQuestions: result.items }));
+  oldBank.source.year = '2022';
+  assert.throws(() => importQuestions(JSON.stringify(oldBank)), /年份/);
+});

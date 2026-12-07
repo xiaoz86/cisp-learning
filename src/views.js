@@ -114,7 +114,7 @@ function quizView(quiz, state) {
   const nextReview = attempt ? dailyPlan(state).schedule.find(item => item.topicId === topic?.id) : null;
   return `${heading(quiz.kind === 'retest' ? '换题复测' : quiz.kind === 'repeat' ? '错题重做' : '情境练习', h(domainName(question.domainId)) + ' · ' + h(topic?.name))}
     <section class="panel">
-      <div class="panel-heading"><span class="pill">${question.year === 2026 ? h(question.sourceLabel) + ' · 2026 年 · 本机导入' : h(question.origin || '自编模拟') + ' · 单项选择'}</span><button class="btn ghost tiny" data-action="end-quiz">返回今日练习</button></div>
+      <div class="panel-heading"><span class="pill">${question.year ? h(question.sourceLabel) + ' · ' + h(question.year) + ' 年 · 本机导入' : h(question.origin || '自编模拟') + ' · 单项选择'}</span><button class="btn ghost tiny" data-action="end-quiz">返回今日练习</button></div>
       <h2 class="question-title">${h(question.prompt)}</h2>
       ${question.license ? `<p class="minitext muted">${h(question.publisher)} · ${h(question.translationNote)} ${source(question.sourceUrl, '原题')} · ${source(question.licenseUrl, question.license)}</p>` : ''}
       ${attempt ? `<div class="feedback ${attempt.correct ? 'good' : 'bad'}"><h3>${attempt.correct ? '回答正确' : '本题待复盘'}</h3>
@@ -236,8 +236,8 @@ export function mapView(state) {
         <li><strong>第 5–6 周</strong>　每周解决至多两个弱点，做跨日换题验证。</li>
         <li><strong>第 7–8 周</strong>　按当期规则做独立限时卷，登记分数并回看错题。</li>
       </ol></details></section>
-      <section class="panel"><div class="panel-heading"><h2>2026 年题源</h2><button class="btn ghost tiny" data-action="import-questions">导入题库</button></div>
-        <p>${imported ? `本机已导入 ${imported} 道题。` : '本机尚无 2026 年机构题库。官方公开目录暂未查到统一正式题库。'}</p>
+      <section class="panel"><div class="panel-heading"><h2>练习题源</h2><button class="btn ghost tiny" data-action="import-questions">导入题库</button></div>
+        <p>${imported ? `本机已导入 ${imported} 道题。` : '本机尚无导入题。官方公开目录暂未查到统一正式题库。'}</p>
         <p class="minitext">另外收录 ${externalQuestions.length} 道 OWASP 2025 公开练习，原题集于 2026 年发布。每题保留出处及许可。</p>
         <p class="minitext">${source(catalogue, '测评中心公开目录')} · ${source('https://www.edusahoo.cn/detail/6546.html', '赛虎 2026 年 12 月机构模拟题说明')}</p>
       </section>
