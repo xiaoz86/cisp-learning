@@ -1,4 +1,5 @@
 import { topics } from './content.js'
+import { assessmentReport } from './assessment.js'
 import { addDays, classify, dayKey, evidence } from './learning.js'
 import { questionBank } from './question-bank.js'
 
@@ -38,7 +39,22 @@ function reasonText(reason) {
     unexplained: '上次答对后尚未核实理由，今天补一次独立检验。',
     explained: '已到间隔复习日，请闭卷判断并写出依据。',
     candidate: '专项复测到期，用独立保留题验证上次纠偏结果。',
+    assessment: '请用一道未见题独立判断，写下选择依据。',
   }[reason]
+}
+
+function latestAssessment(sessions, asOf) {
+  let latest = null
+  for (const session of sessions ?? []) {
+    if (session.completedDay && session.completedDay <= asOf && (!latest || session.completedDay >= latest.completedDay)) {
+      latest = session
+    }
+  }
+  return latest
+}
+
+function afterSubmission(day, index, completedDay, countAtCompletion = 0) {
+  return day > completedDay || (day === completedDay && index >= countAtCompletion)
 }
 
 /**
@@ -48,14 +64,32 @@ function reasonText(reason) {
 export function dailyPlan(state, asOf = dayKey(), bank = questionBank(state), domainId = null) {
   const { records, seenGroups } = classify(state.attempts, asOf, bank)
   const dates = reviewDates(records)
+  const baseline = latestAssessment(state.assessments, asOf)
+  const priorities = new Map()
+  const attemptIndices = new Map()
+  const isLaterAttempt = (day, id) => afterSubmission(day, attemptIndices.get(id), baseline.completedDay, baseline.attemptCountAtCompletion)
+  if (baseline) {
+    state.attempts.forEach((attempt, i) => attemptIndices.set(attempt.id, i))
+    for (const domain of assessmentReport(baseline).domains) {
+      for (const topic of domain.topicStats) {
+        priorities.set(topic.id, {
+          id: baseline.id, day: baseline.completedDay, rank: priorities.size,
+          priority: topic.wrong ? 'repair' : 'verify', wrong: topic.wrong, uncertain: topic.uncertain,
+        })
+      }
+    }
+    for (const record of records) {
+      if (!record.repeated && isLaterAttempt(record.day, record.id)) priorities.delete(record.topicId)
+    }
+  }
   const formal = new Map(evidence(state.attempts, asOf, bank).map(row => [row.topicId, row]))
   const latestNotes = new Map()
-  const recalledToday = new Set()
+  const lastRecall = new Map()
   let recallMinutes = 0
-  for (const note of state.notes) {
-    if (note.day === asOf && note.kind === 'recall' && note.text?.trim()) {
-      recalledToday.add(note.topicId)
-      recallMinutes += Number.isFinite(note.minutes) && note.minutes > 0 ? note.minutes : 3
+  for (const [index, note] of state.notes.entries()) {
+    if (note.day <= asOf && note.kind === 'recall' && note.text?.trim()) {
+      if ((lastRecall.get(note.topicId)?.day ?? '') <= note.day) lastRecall.set(note.topicId, { day: note.day, index })
+      if (note.day === asOf) recallMinutes += Number.isFinite(note.minutes) && note.minutes > 0 ? note.minutes : 3
     }
     if (note.day <= asOf && (!latestNotes.has(note.topicId) || latestNotes.get(note.topicId).day <= note.day)) {
       latestNotes.set(note.topicId, note)
@@ -74,7 +108,13 @@ export function dailyPlan(state, asOf = dayKey(), bank = questionBank(state), do
       entry = { ...spaced, dueDay: row.dueDay, reason: 'candidate', evidenceIds: [...row.evidenceIds, ...row.retestIds.slice(-1)] }
     }
     if (entry) schedule.push({ ...entry, topicId: topic.id, domainId: topic.domainId })
-    if (entry && entry.dueDay > asOf) continue
+    let assessment = priorities.get(topic.id)
+    if (entry && entry.dueDay > asOf) {
+      // A newer diagnostic can reopen practice. Reserved formal checks keep their own due dates.
+      if (intervention || !assessment || isLaterAttempt(spaced.lastDay, spaced.evidenceIds[0])) continue
+      entry = null
+    }
+    if (entry) assessment = null
 
     const fresh = bank.filter(q => q.topicId === topic.id && q.verified && !seenGroups.has(q.groupId))
     const practice = fresh.filter(q => q.usage === 'practice')
@@ -82,11 +122,11 @@ export function dailyPlan(state, asOf = dayKey(), bank = questionBank(state), do
     // A candidate's reserved questions are for its scheduled formal checks.
     const options = formalDue ? [...retests, ...practice] : entry && !intervention ? [...practice, ...retests] : practice
     const note = latestNotes.get(topic.id) ?? null
-    if (!entry && !options.length && !note) continue
+    if (!entry && !options.length && !note && !assessment) continue
     candidates.push({
       topicId: topic.id, domainId: topic.domainId, name: topic.name, dueDay: entry?.dueDay ?? null,
-      reason: entry?.reason ?? (note ? 'noted' : 'new'), evidenceIds: entry?.evidenceIds ?? [],
-      options, note, total: row.total,
+      reason: entry?.reason ?? (assessment ? 'assessment' : note ? 'noted' : 'new'), evidenceIds: entry?.evidenceIds ?? [],
+      options, note, total: row.total, assessment, focused: !entry && topic.domainId === state.profile.focusDomain,
     })
   }
 
@@ -95,6 +135,8 @@ export function dailyPlan(state, asOf = dayKey(), bank = questionBank(state), do
     (a.dueDay ?? '').localeCompare(b.dueDay ?? '') ||
     Number(b.reason === 'candidate') - Number(a.reason === 'candidate') ||
     Number(['wrong', 'guessed'].includes(b.reason)) - Number(['wrong', 'guessed'].includes(a.reason)) ||
+    Number(b.focused) - Number(a.focused) ||
+    (a.assessment?.rank ?? topics.length) - (b.assessment?.rank ?? topics.length) ||
     Number(b.options.length > 0) - Number(a.options.length > 0) ||
     a.total - b.total || (b.note?.day ?? '').localeCompare(a.note?.day ?? ''))
 
@@ -114,12 +156,23 @@ export function dailyPlan(state, asOf = dayKey(), bank = questionBank(state), do
     const availability = !available ? 'no-independent-question' : left < exerciseMinutes ? 'short-budget' : 'ready'
     const question = availability === 'ready' ? available : null
     const kind = !question ? 'recall' : item.dueDay ? 'review' : 'practice'
-    if (!question && recalledToday.has(item.topicId)) continue
+    const recalled = lastRecall.get(item.topicId)
+    if (!question && recalled && (item.assessment || recalled.day === asOf)) {
+      if (!priorities.has(item.topicId) || afterSubmission(recalled.day, recalled.index, baseline.completedDay, baseline.noteCountAtCompletion)) continue
+    }
     const minutes = question ? exerciseMinutes : Math.min(3, left)
     let message = reasonText(item.reason) ?? (item.note ? '结合最近学习笔记，做一道未见题。' : '用一道未见题建立该考点的首答记录。')
     if (item.reason === 'candidate' && question?.usage === 'practice') message = '保留题已用尽，用另一个未见题组完成专项复测。'
     if (availability === 'no-independent-question') message = '缺少可用独立题，先读依据并闭卷复述。复测仍待验证。'
     if (availability === 'short-budget') message = '剩余时间适合闭卷说出判断依据，下次用未见题验证。'
+    if (item.assessment) {
+      const { day, wrong, uncertain } = item.assessment
+      const results = []
+      if (wrong) results.push(`答错 ${wrong} 题`)
+      if (uncertain) results.push(`有 ${uncertain} 题选对，但作答时尚未确定`)
+      message = `${day} 摸底中，这个考点${results.join('，')}。${message}`
+    }
+    if (item.focused) message = `你选择了优先学习这个领域。${message}`
     tasks.push({ ...item, kind, question, availability, minutes, message })
     if (question) plannedGroups.add(question.groupId)
     plannedMinutes += minutes

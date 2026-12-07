@@ -1,5 +1,7 @@
 import './styles.css';
-import { questions, topics } from './content.js';
+import { domains, questions, topics } from './content.js';
+import { answerAssessment, createAssessment } from './assessment.js';
+import { assessmentView } from './assessment-view.js';
 import { dayKey, gradeAnswer, nextQuestion } from './learning.js';
 import { initialState, validateState } from './state.js';
 import { importQuestions, questionBank } from './question-bank.js';
@@ -13,6 +15,8 @@ let storage;
 let storageError = '';
 let offlineReady = false;
 let view = 'today';
+let reportId = '';
+let trainingDomain = '';
 let quiz;
 let aiToken = '';
 let queued = Promise.resolve();
@@ -37,7 +41,8 @@ function render(focus = false) {
   const openDetails = [...app.querySelectorAll('main details[open][id]')].map(node => node.id);
   app.innerHTML = chrome(view, storageStatus());
   const content = document.querySelector('#content');
-  content.innerHTML = view === 'map' ? mapView(state) : view === 'review' ? reviewView(state) : todayView(state, quiz, storageError);
+  content.innerHTML = view === 'assessment' ? assessmentView(state, reportId, trainingDomain, storageError)
+    : view === 'map' ? mapView(state) : view === 'review' ? reviewView(state) : todayView(state, quiz, storageError);
   for (const id of openDetails) {
     const detail = document.getElementById(id);
     if (detail) detail.open = true;
@@ -57,8 +62,10 @@ function tell(message) {
 }
 
 function go(destination) {
-  if (!['today', 'map', 'review'].includes(destination)) return;
+  if (!['today', 'map', 'review', 'assessment'].includes(destination)) return;
   quiz = undefined;
+  reportId = '';
+  trainingDomain = '';
   view = destination;
   render(true);
 }
@@ -261,9 +268,9 @@ async function requestPracticePlan(topicId, token) {
   openPracticePlan(record.id);
 }
 
-function noteDialog(id, recall = false) {
+function noteDialog(id, recall = false, domain = '') {
   const topic = topics.find(item => item.id === id);
-  dialogMarkup(recall ? '记闭卷回忆' : '记学习笔记', `<p>${h(topic.name)}</p><form data-form="note" data-id="${h(id)}" class="stack">
+  dialogMarkup(recall ? '记闭卷回忆' : '记学习笔记', `<p>${h(topic.name)}</p><form data-form="note" data-id="${h(id)}" data-domain="${h(domain)}" class="stack">
     ${recall ? '<input type="hidden" name="kind" value="recall">' : ''}
     <label>${recall ? '不看材料，写出你的判断依据' : '我学到了什么'}<textarea name="text" maxlength="1500" required></textarea></label>
     <button class="btn primary" type="submit">保存笔记</button></form>`);
@@ -273,6 +280,28 @@ let restoreBytes;
 async function handleAction(action, id) {
   switch (action) {
     case 'nav': go(id); break;
+    case 'assessment-new':
+      await commit(next => {
+        const session = createAssessment(next, dayKey());
+        (next.assessments ??= []).push(session);
+      });
+      go('assessment');
+      break;
+    case 'assessment-focus':
+      if (id && !domains.some(d => d.id === id)) throw new Error('请选择有效的学习域。');
+      await commit(next => { next.profile.focusDomain = id; });
+      trainingDomain = id;
+      render();
+      tell(id ? '已更新今日计划的优先训练域。' : '已恢复根据测验和练习结果推荐。');
+      break;
+    case 'assessment-task': {
+      const domain = topics.find(t => t.id === id)?.domainId;
+      const item = domain && dailyPlan(state, dayKey(), undefined, domain).tasks.find(t => t.topicId === id);
+      if (!item) throw new Error('当日计划已更新，请重新查看任务。');
+      if (item.question) choose(item.question, item.kind === 'review' ? 'retest' : 'practice');
+      else noteDialog(id, true, domain);
+      break;
+    }
     case 'start': start(id); break;
     case 'end-quiz': go('today'); break;
     case 'reload': location.reload(); break;
@@ -332,6 +361,20 @@ async function submit(form) {
   const id = form.dataset.id;
   const common = { id: crypto.randomUUID(), day: get('day') || dayKey() };
   const action = form.dataset.form;
+  if (action === 'assessment-answer') {
+    if (!data.has('answer') || !data.has('confidence')) throw new Error('请先选择答案和把握程度。');
+    await commit(next => {
+      const session = next.assessments?.find(s => s.id === id);
+      if (!session) throw new Error('未找到当前摸底记录。');
+      answerAssessment(session, form.dataset.question, Number(get('answer')), get('confidence'), common.day);
+      if (session.completedDay) {
+        session.attemptCountAtCompletion = next.attempts.length;
+        session.noteCountAtCompletion = next.notes.length;
+      }
+    });
+    render(true);
+    return;
+  }
   if (action === 'import-questions') {
     const file = data.get('bank');
     if (!(file instanceof File) || file.size === 0) throw new Error('请先选择题库文件。');
@@ -409,7 +452,7 @@ async function submit(form) {
         break;
       case 'note':
         next.notes.push({ ...common, topicId: id, text: get('text'),
-          ...(get('kind') === 'recall' ? { kind: 'recall', minutes: dailyPlan(state).tasks.find(item => item.topicId === id && item.kind === 'recall')?.minutes ?? 3 } : {}) });
+          ...(get('kind') === 'recall' ? { kind: 'recall', minutes: dailyPlan(state, dayKey(), undefined, form.dataset.domain).tasks.find(item => item.topicId === id && item.kind === 'recall')?.minutes ?? 3 } : {}) });
         break;
       case 'profile': {
         for (const key of ['direction','examDate','targetMonth','city','education','qualification','resources']) next.profile[key] = get(key);
@@ -449,6 +492,18 @@ app.addEventListener('submit', event => {
   run(() => submit(event.target), event.submitter);
 });
 app.addEventListener('change', event => {
+  if (event.target.id === 'assessment-history' || event.target.id === 'training-domain') {
+    if (event.target.id === 'training-domain') {
+      trainingDomain = event.target.value;
+      render();
+      document.getElementById('training-domain')?.focus({ preventScroll: true });
+    } else if (event.target.value) {
+      reportId = event.target.value;
+      trainingDomain = '';
+      render(true);
+    }
+    return;
+  }
   if (event.target.id !== 'backup-file') return;
   const file = event.target.files[0];
   if (!file) return;
@@ -458,7 +513,7 @@ app.addEventListener('change', event => {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const backup = await storage.inspectDb(bytes);
     restoreBytes = bytes;
-    dialogMarkup('确认恢复 SQLite 备份', `<p>备份时间 ${h(new Date(backup.exportedAt ?? backup.savedAt).toLocaleString('zh-CN'))}，包含 ${backup.state.attempts.length} 次作答、${backup.state.notes.length} 条笔记、${(backup.state.importedQuestions ?? []).length} 道导入题。</p>
+    dialogMarkup('确认恢复 SQLite 备份', `<p>备份时间 ${h(new Date(backup.exportedAt ?? backup.savedAt).toLocaleString('zh-CN'))}，包含 ${backup.state.attempts.length} 次练习作答、${backup.state.assessments?.length ?? 0} 次摸底、${backup.state.notes.length} 条笔记、${(backup.state.importedQuestions ?? []).length} 道导入题。</p>
       <p>恢复将替换此设备现有练习数据。</p><div class="buttons"><button class="btn primary" data-action="restore-db">确认恢复</button><button class="btn ghost" data-action="close-dialog">取消</button></div>`);
   });
 });

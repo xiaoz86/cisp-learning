@@ -22,7 +22,7 @@ const registry = 'https://www.itsec.gov.cn/ryzc/rsqsxz/sqjg/202603/t20260317_251
 const notices = 'https://www.itsec.gov.cn/ryzc/kbtz/';
 const historical = 'https://www.itsec.gov.cn/ryzc/rsqsxz/ccc/201707/P020170713504465199228.pdf#page=8';
 const brand = `<div class="brand"><img src="/icon-192.png" alt=""><div><strong>CISP 研习室</strong></div></div>`;
-const pages = [['today', '◈', '今日练习'], ['map', '▦', '考试地图'], ['review', '≡', '复盘与计划']];
+const pages = [['today', '◈', '今日练习'], ['assessment', '◎', '能力摸底'], ['map', '▦', '考试地图'], ['review', '≡', '复盘与计划']];
 
 export function chrome(view, status) {
   return `<div class="shell">
@@ -44,11 +44,11 @@ export function chrome(view, status) {
   </div><div class="flash" role="status" id="flash"></div><dialog id="dialog"></dialog>`;
 }
 
-function heading(title, subtitle) {
+export function heading(title, subtitle) {
   return `<div class="header"><h1>${title}</h1><p class="muted">${subtitle}</p></div>`;
 }
 
-function metrics(items) {
+export function metrics(items) {
   return `<div class="metric-grid">${items.map(([value, label]) =>
     `<div class="metric"><strong>${h(value)}</strong><small>${label}</small></div>`).join('')}</div>`;
 }
@@ -72,6 +72,7 @@ export function todayView(state, quiz, storageError) {
   const heroTitle = next?.kind === 'review' ? '复测到期了' : next?.question ? h(domainName(next.question.domainId)) : '回看练习记录';
   const heroBody = next?.kind === 'review' ? h(preferred?.name) + ' · 用一道独立新题验证理解。'
     : next?.question ? '做一道情境题，答完查看依据。' : '回看最近的错题，或登记你在外部平台完成的练习。';
+  const latestTest = state.assessments?.at(-1);
   return `${heading('今日练习', exam + '2027 备考 · 14 个知识域')}${banner}
     <section class="hero" aria-labelledby="hero-title">
       <div class="hero-copy"><div class="eyebrow">${next?.kind === 'review' ? '间隔复测' : '情境练习'}</div>
@@ -80,6 +81,8 @@ export function todayView(state, quiz, storageError) {
       </div>
       <div class="orbit" aria-hidden="true"><i style="--size:122px"></i><i style="--size:171px"></i><i style="--size:223px"></i><i style="--size:276px"></i><b>14</b><em></em><em></em></div>
     </section>
+    <section class="panel assessment-entry"><div><h2>能力摸底</h2><p class="muted">${latestTest?.completedDay ? '查看 14 个域的表现，调整优先学习域。' : latestTest ? `已保存 ${latestTest.answers.length} / ${latestTest.questionIds.length} 题，继续上次的测验。` : '每个知识域做两道题，找出该从哪里开始学。'}</p></div>
+      <button class="btn ghost" data-action="nav" data-id="assessment">${latestTest?.completedDay ? '查看摸底报告' : latestTest ? '继续摸底' : '进入摸底'}</button></section>
     <div class="dashboard">
       <section class="panel"><div class="panel-heading"><h2>今日训练计划</h2><small>${plan.plannedMinutes} / ${plan.remainingMinutes} 分钟</small></div>
         ${plan.tasks.length ? plan.tasks.map(item => `<article class="task"><div>

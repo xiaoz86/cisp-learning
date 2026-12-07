@@ -1,10 +1,12 @@
 import { validImportedQuestions } from './question-bank.js';
+import { domains } from './content.js';
+import { localDay, validAssessment } from './assessment.js';
 
 export function initialState() {
   return {
     version: 1,
     profile: {
-      direction: '', examDate: '', targetMonth: '', city: '', minutes: 45,
+      direction: '', examDate: '', targetMonth: '', city: '', minutes: 45, focusDomain: '',
       education: '', workYears: '', securityYears: '', qualification: 'pending', resources: '',
     },
     attempts: [],
@@ -12,13 +14,12 @@ export function initialState() {
     mocks: [],
     importedQuestions: [],
     aiTasks: [],
+    assessments: [],
   };
 }
 
 const isText = value => typeof value === 'string';
 const nonempty = value => isText(value) && value.trim().length > 0;
-const localDay = value => isText(value) && /^\d{4}-\d{2}-\d{2}$/.test(value)
-  && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
 const number = value => Number.isFinite(value) && value >= 0;
 const optional = (value, check) => value == null || check(value);
 const texts = (obj, keys) => keys.every(key => isText(obj[key]));
@@ -26,6 +27,7 @@ const inValues = (value, allowed) => allowed.includes(value);
 
 function profileValid(profile) {
   return profile && texts(profile, ['city', 'resources'])
+    && (profile.focusDomain === undefined || profile.focusDomain === '' || domains.some(d => d.id === profile.focusDomain))
     && inValues(profile.direction, ['', 'CISE', 'CISO'])
     && inValues(profile.education, ['', 'graduate', 'undergraduate', 'college', 'other'])
     && inValues(profile.qualification, ['pending', 'verified', 'question'])
@@ -59,8 +61,18 @@ function listValid(items, validate) {
     && new Set(items.map(item => item.id)).size === items.length;
 }
 
+function completionCountValid(count, session, records) {
+  return count === undefined || (session.completedDay !== null && Number.isInteger(count)
+    && count >= 0 && count <= records?.length);
+}
+
 export function validateState(state) {
   return state?.version === 1 && profileValid(state.profile)
+    && (state.assessments === undefined || (listValid(state.assessments, validAssessment)
+      && state.assessments.every((session, i) => (session.completedDay !== null || i === state.assessments.length - 1)
+        && completionCountValid(session.attemptCountAtCompletion, session, state.attempts)
+        && completionCountValid(session.noteCountAtCompletion, session, state.notes)
+        && (session.repeat === undefined || session.repeat === (i > 0)))))
     && (state.importedQuestions === undefined || validImportedQuestions(state.importedQuestions))
     && (state.aiTasks === undefined || listValid(state.aiTasks, item => localDay(item.day)
       && texts(item, ['topicId', 'task', 'question', 'explanation'])

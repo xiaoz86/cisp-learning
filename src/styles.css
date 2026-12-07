@@ -149,7 +149,7 @@ dialog form { margin-top: 12px; }
   .shell { display: block; }
   .sidebar { position: fixed; z-index: 2; top: auto; bottom: 0; left: 0; right: 0; height: auto; border: 0; border-top: 1px solid var(--line); padding: 5px 8px calc(5px + env(safe-area-inset-bottom)); }
   .sidebar .brand, .sidebar-foot { display: none; }
-  .nav { grid-template-columns: repeat(3,1fr); gap: 5px; }
+  .nav { grid-template-columns: repeat(4,minmax(0,1fr)); gap: 5px; }
   .nav button { flex-direction: column; gap: 2px; padding: 5px; font-size: 11px; justify-content: center; }
   .mainwrap { padding-inline: 15px; padding-bottom: calc(81px + env(safe-area-inset-bottom)); }
   .topbar { height: 58px; }
@@ -182,3 +182,14 @@ dialog form { margin-top: 12px; }
 .domain.available { color: var(--ink); text-decoration: none; }
 a.domain:hover { border-color: #5a9f83; }
 .task[id^="topic-"] { scroll-margin-top: 16px; }
+.assessment-entry { margin-top: 16px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.assessment-entry .btn { flex-shrink: 0; }
+.assessment-entry p { margin-top: 4px; font-size: 14px; }
+.assessment-reading { margin: 12px 0; }
+.confidence-options { display: flex; flex-wrap: wrap; gap: 8px; }
+.assessment-domain { border-top: 1px solid var(--line); padding: 12px 0; }
+.assessment-domain:first-of-type { margin-top: 10px; }
+.assessment-score { margin-left: 10px; color: var(--green); font-size: 13px; white-space: nowrap; }
+.assessment-evidence { padding: 10px 0; font-size: 14px; }
+.assessment-evidence + .assessment-evidence { border-top: 1px solid var(--line); }
+.assessment-history { margin-top: 18px; }
