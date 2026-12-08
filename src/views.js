@@ -120,7 +120,7 @@ function quizView(quiz, state) {
   const subtitle = topic ? `${h(domain)} · ${h(topic.name)}` : domain ? h(domain) : '按来源练习';
   const result = attempt?.correct === null ? '参考答案待核' : attempt?.correct ? '回答正确' : '本题待复盘';
   return `${heading(quiz.kind === 'retest' ? '换题复测' : quiz.kind === 'repeat' ? '错题重做' : '情境练习', subtitle)}
-    <section class="panel">
+    <section class="panel quiz-panel">
       <div class="panel-heading"><span class="pill">${question.year ? `${h(question.sourceLabel)} · ${h(question.year)} 年 · ${h(question.originalId)}` : h(question.origin || '自编模拟')} · ${multiple ? '多项选择' : question.options.length ? '单项选择' : '原题资料'}</span><button class="btn ghost tiny" data-action="end-quiz">${quiz.practiceSource ? '返回考试地图' : '返回今日练习'}</button></div>
       <h2 class="question-title">${h(question.prompt)}</h2>
       ${question.license ? `<p class="minitext muted">${h(question.publisher)} · ${h(question.translationNote)} ${source(question.sourceUrl, '原题')} · ${source(question.licenseUrl, question.license)}</p>` : ''}

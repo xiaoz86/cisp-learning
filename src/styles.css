@@ -176,6 +176,8 @@ dialog form { margin-top: 12px; }
 .task > .score { flex: 0 0 94px; text-align: right; font-variant-numeric: tabular-nums; }
 .score progress { margin: 5px 0 0; height: 5px; }
 @media (max-width: 740px) {
+  .quiz-panel .panel-heading .pill { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+  .quiz-panel .panel-heading .btn { flex-shrink: 0; }
   .hero-copy { width: 87%; }
   .task .btn, .topbar .btn { min-height: 38px; }
 }
