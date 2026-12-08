@@ -1,5 +1,6 @@
-import { domains, topics, questions } from './content.js';
+import { domains, topics } from './content.js';
 import { questionBank, sourcePractice } from './question-bank.js';
+import { importedDomainId } from './question-domains.js';
 import { dailyPlan } from './daily-plan.js';
 import { externalQuestions } from './external-practice.js';
 import { answerText, causeLabels, dayKey, evidence, referenceAnswerText, reviewGuidance, weeklyReport } from './learning.js';
@@ -85,6 +86,7 @@ export function todayView(state, quiz, storageError) {
       <button class="btn ghost" data-action="nav" data-id="assessment">${latestTest?.completedDay ? '查看摸底报告' : latestTest ? '继续摸底' : '进入摸底'}</button></section>
     <div class="dashboard">
       <section class="panel"><div class="panel-heading"><h2>今日训练计划</h2><small>${plan.plannedMinutes} / ${plan.remainingMinutes} 分钟</small></div>
+        <div class="buttons"><button class="btn ghost tiny" data-action="ai-domain-plan" ${storageError ? 'disabled' : ''}>AI 学习规划</button></div>
         ${plan.tasks.length ? plan.tasks.map(item => `<article class="task"><div>
           <p class="minitext muted">${h(domainName(item.domainId))} · ${item.minutes} 分钟</p>
           <h3>${h(item.name || findTopic(item.topicId)?.name)}</h3><p class="muted">${h(item.message)}</p>
@@ -101,7 +103,8 @@ export function todayView(state, quiz, storageError) {
         ${metrics([[answerCount,'今日作答'],[current.reduce((sum, row) => sum+count(row.total),0),'累计独立题'],[due,'到期专项']])}
         <div class="progress-line"><strong>知识域作答覆盖</strong><span>${coverage} / ${domains.length}</span></div>
         <progress value="${coverage}" max="${domains.length}" aria-label="知识域作答覆盖"></progress>
-        <p class="minitext muted">本机共 ${bank.length} 道题，含 ${state.importedQuestions?.length ?? 0} 道本机导入题。</p>
+        ${storageError ? '<p class="minitext muted">学习库暂未读取。</p>' : `<p class="minitext muted">本机共 ${bank.length} 道题，含 ${state.importedQuestions?.length ?? 0} 道本机导入题。</p>
+        ${state.importedQuestions?.length ? '' : '<button class="btn ghost tiny" data-action="import-questions">导入本机题库</button>'}`}
       </section>
     </div>`;
 }
@@ -113,7 +116,8 @@ function quizView(quiz, state) {
   const helper = attempt ? reviewGuidance(question, attempt) : null;
   const nextReview = attempt ? dailyPlan(state).schedule.find(item => item.topicId === topic?.id) : null;
   const multiple = Array.isArray(question.answer);
-  const subtitle = topic ? `${h(domainName(question.domainId))} · ${h(topic.name)}` : '按来源练习';
+  const domain = domainName(importedDomainId(question));
+  const subtitle = topic ? `${h(domain)} · ${h(topic.name)}` : domain ? h(domain) : '按来源练习';
   const result = attempt?.correct === null ? '参考答案待核' : attempt?.correct ? '回答正确' : '本题待复盘';
   return `${heading(quiz.kind === 'retest' ? '换题复测' : quiz.kind === 'repeat' ? '错题重做' : '情境练习', subtitle)}
     <section class="panel">
@@ -125,7 +129,7 @@ function quizView(quiz, state) {
           ${topic ? `<p><strong>考察知识点</strong>　${h(topic.name)}${nextReview ? ` · 下次复习 ${h(nextReview.dueDay)}` : ''}</p>` : ''}
           <p>${h(question.explanation)}</p><p class="minitext">${source(question.sourceUrl, question.sourceLabel)}${question.referenceUrl ? ' · ' + source(question.referenceUrl, '知识点依据') : ''}</p></div>
           ${reviewEditor(attempt, helper, !question?.year && !question?.license)}
-          <div class="buttons"><button class="btn primary" ${quiz.practiceSource ? `data-action="source-practice" data-id="${h(quiz.practiceSource)}"` : 'data-action="start"'}>下一道</button><button class="btn ghost" data-action="nav" data-id="review">查看复盘</button></div>`
+          <div class="buttons"><button class="btn primary" ${quiz.practiceSource ? `data-action="${quiz.byDomain ? 'domain-practice' : 'source-practice'}" data-id="${h(quiz.practiceSource)}"` : 'data-action="start"'}>下一道</button><button class="btn ghost" data-action="nav" data-id="review">查看复盘</button></div>`
       : `<form data-form="quiz" class="stack">
           ${question.options.length ? `<fieldset class="rows"><legend>${multiple ? '选择所有正确答案' : '选择答案'}</legend>
           ${question.options.map((option, i) => `<label class="option"><input type="${multiple ? 'checkbox' : 'radio'}" name="answer" value="${i}" ${multiple ? '' : 'required'}><span class="letter">${'ABCDEFGHIJKLMNOPQRSTUVWXYZ'[i]}.</span> ${h(option)}</label>`).join('')}</fieldset>
@@ -221,11 +225,12 @@ function experienceCheck(profile) {
     : '按填写信息尚未达到手册年限门槛，可向授权机构确认报考和后续注册安排。';
 }
 
-export function mapView(state) {
+export function mapView(state, storageError) {
   const bank = questionBank(state);
   const rows = evidence(state.attempts, dayKey(), bank);
   const imported = state.importedQuestions?.length ?? 0;
   const sources = new Map((state.importedQuestions ?? []).map(q => [q.sourceId, q.sourceLabel]));
+  const mapped = (state.importedQuestions ?? []).filter(importedDomainId).length;
   return `${heading('考试地图', 'CISE / CISO · 2026 年 10 月版培训手册')}
     <div class="stack">
       <section class="panel"><div class="panel-heading"><h2>报名与考试规则</h2><button class="btn ghost tiny" data-action="profile">编辑备考资料</button></div>
@@ -240,8 +245,8 @@ export function mapView(state) {
         <li><strong>第 5–6 周</strong>　每周解决至多两个弱点，做跨日换题验证。</li>
         <li><strong>第 7–8 周</strong>　按当期规则做独立限时卷，登记分数并回看错题。</li>
       </ol></details></section>
-      <section class="panel"><div class="panel-heading"><h2>练习题源</h2><button class="btn ghost tiny" data-action="import-questions">导入题库</button></div>
-        <p>${imported ? `本机已导入 ${imported} 道题。` : '本机尚无导入题。官方公开目录暂未查到统一正式题库。'}</p>
+      <section class="panel"><div class="panel-heading"><h2>练习题源</h2><button class="btn ghost tiny" data-action="import-questions" ${storageError ? 'disabled' : ''}>导入题库</button></div>
+        <p>${storageError ? h(storageError) : imported ? `本机已导入 ${imported} 道题。` : '本机尚无导入题。'}</p>
         <p class="minitext">另外收录 ${externalQuestions.length} 道 OWASP 2025 公开练习，原题集于 2026 年发布。每题保留出处及许可。</p>
         <p class="minitext">${source(catalogue, '测评中心公开目录')} · ${source('https://me.51cto.com/p/22981.html?s=i', '51CTO 模拟题在线练习')}</p>
         ${sources.size ? `<p class="minitext muted">未逐题复核的题可按题源练习和记录错题，有答案时按题源判分。知识域掌握度使用已复核题。</p>
@@ -251,11 +256,15 @@ export function mapView(state) {
             return task('▤', h(label), `已练 ${done} / ${rows.length} 道`, done < rows.length ? 'source-practice' : '', done ? '继续练习' : '开始练习', id);
           }).join('')}` : ''}
       </section>
-      <section class="panel"><div class="panel-heading"><h2>14 个知识域</h2><small>${questions.length} 道自编模拟题</small></div>
+      <section class="panel"><div class="panel-heading"><h2>14 个知识域</h2><small>${bank.length - imported} 道内置练习</small></div>
+        ${imported ? `<p class="minitext muted">导入题中 ${mapped} 道按题意归域，${imported - mapped} 道仍可按题源练习。</p>` : ''}
         <div class="domain-grid">${domains.map(domain => {
           const topic = topics.find(item => item.domainId === domain.id);
-          const practices = bank.filter(question => question.domainId === domain.id && question.verified && question.usage === 'practice').length;
-          return `<a class="domain available" href="#topic-${h(topic.id)}"><h3>${h(domain.name)}</h3><small>${practices} 道常规练习</small></a>`;
+          const builtIn = bank.filter(question => !question.sourceId && question.domainId === domain.id).length;
+          const rows = sourcePractice(state, domain.id, true);
+          return `<div class="domain available"><a href="#topic-${h(topic.id)}"><h3>${h(domain.name)}</h3></a>
+            <small>${builtIn} 道内置${rows.length ? ` · ${rows.length} 道导入` : ''}</small>
+            ${rows.some(item => !item.done) ? `<div class="buttons"><button class="btn ghost tiny" data-action="domain-practice" data-id="${h(domain.id)}">练导入题</button></div>` : ''}</div>`;
         }).join('')}</div>
       </section>
       <section class="panel"><div class="panel-heading"><h2>考点与材料</h2></div>

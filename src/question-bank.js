@@ -1,5 +1,6 @@
 import { questions, topics } from './content.js';
 import { externalQuestions } from './external-practice.js';
+import { importedDomainId } from './question-domains.js';
 
 const topicById = new Map(topics.map(topic => [topic.id, topic]));
 const keyPart = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,60}$/.test(value);
@@ -51,9 +52,9 @@ export function questionBank(state) {
   return [...(state.importedQuestions ?? []), ...questions, ...externalQuestions];
 }
 
-export function sourcePractice(state, sourceId) {
+export function sourcePractice(state, sourceId, byDomain = false) {
   const answered = new Set(state.attempts.map(item => item.questionId));
-  return (state.importedQuestions ?? []).filter(q => q.sourceId === sourceId)
+  return (state.importedQuestions ?? []).filter(q => (byDomain ? importedDomainId(q) : q.sourceId) === sourceId)
     .sort((a, b) => a.originalId.localeCompare(b.originalId, undefined, { numeric: true }))
     .map(question => ({ question, done: answered.has(question.id) }));
 }

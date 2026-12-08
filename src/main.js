@@ -1,15 +1,19 @@
 import './styles.css';
 import { domains, questions, topics } from './content.js';
-import { answerAssessment, createAssessment } from './assessment.js';
+import { answerAssessment, assessmentReport, createAssessment } from './assessment.js';
 import { assessmentView } from './assessment-view.js';
-import { answerText, dayKey, gradeAnswer, nextQuestion, referenceAnswerText } from './learning.js';
+import { answerText, classify, dayKey, gradeAnswer, nextQuestion, referenceAnswerText } from './learning.js';
 import { initialState, validateState } from './state.js';
 import { importQuestions, questionBank, sourcePractice, validSelection } from './question-bank.js';
+import { loadTransferredBank } from './question-transfer.js';
+import { importedDomainId } from './question-domains.js';
 import { dailyPlan } from './daily-plan.js';
 import { openStorage } from './storage.js';
 import { chrome, h, mapView, reviewView, todayView } from './views.js';
 
 const app = document.querySelector('#app');
+const transferCode = location.pathname === '/add-question-bank' ? location.hash.slice(1) : '';
+if (transferCode) history.replaceState(null, '', '/');
 let state = initialState();
 let storage;
 let storageError = '';
@@ -42,7 +46,7 @@ function render(focus = false) {
   app.innerHTML = chrome(view, storageStatus());
   const content = document.querySelector('#content');
   content.innerHTML = view === 'assessment' ? assessmentView(state, reportId, trainingDomain, storageError)
-    : view === 'map' ? mapView(state) : view === 'review' ? reviewView(state) : todayView(state, quiz, storageError);
+    : view === 'map' ? mapView(state, storageError) : view === 'review' ? reviewView(state) : todayView(state, quiz, storageError);
   for (const id of openDetails) {
     const detail = document.getElementById(id);
     if (detail) detail.open = true;
@@ -95,9 +99,9 @@ function dialogMarkup(title, content) {
   return dialog;
 }
 
-function choose(question, kind, practiceSource = '') {
+function choose(question, kind, practiceSource = '', byDomain = false) {
   requireStorage();
-  quiz = { question, kind, practiceSource, id: crypto.randomUUID(), started: performance.now() };
+  quiz = { question, kind, practiceSource, byDomain, id: crypto.randomUUID(), started: performance.now() };
   view = 'today';
   render(true);
 }
@@ -165,7 +169,24 @@ function importDialog() {
       <label>题库文件<input type="file" name="bank" accept=".json,application/json" required></label>
       <button class="btn primary" type="submit">导入到本机</button>
       <p role="alert" class="minitext" data-dialog-error></p>
-    </form>`);
+    </form>
+    <details class="note"><summary>使用手机导入链接</summary>
+      <form data-form="import-transfer" class="stack">
+        <label>个人题库链接或密钥<input name="code" type="password" required autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+        <button class="btn ghost" type="submit">导入链接中的题库</button>
+        <p role="alert" class="minitext" data-dialog-error></p>
+      </form>
+    </details>`);
+}
+
+async function addQuestionBank(contents) {
+  let result;
+  await commit(next => {
+    result = importQuestions(contents, next.importedQuestions);
+    next.importedQuestions = result.items;
+  });
+  go('today');
+  tell(`新增 ${result.added} 道题，本机已有 ${result.items.length} 道导入题。`);
 }
 
 function settingsDialog() {
@@ -267,6 +288,65 @@ async function requestPracticePlan(topicId, token) {
   openPracticePlan(record.id);
 }
 
+function domainPlanDialog() {
+  if (!navigator.onLine) throw new Error('联网后可生成 AI 学习规划。');
+  dialogMarkup('AI 学习规划', `<p>根据能力摸底、各域作答统计和剩余学习时间生成建议。</p>
+    <form data-form="ai-domain-plan" class="stack">
+      <label>个人访问口令<input name="token" type="password" value="${h(aiToken)}" autocomplete="off" required></label>
+      <button class="btn primary" type="submit">生成学习规划</button>
+      <p role="alert" class="minitext" data-dialog-error></p>
+    </form>`);
+}
+
+async function requestDomainPlan(token) {
+  const bank = questionBank(state);
+  const plan = dailyPlan(state, dayKey(), bank);
+  const session = (state.assessments ?? []).findLast(item => item.completedDay && item.completedDay <= plan.day);
+  const baseline = assessmentReport(session)?.domains ?? [];
+  const rows = domains.map(({ id }) => {
+    const result = baseline.find(item => item.domainId === id);
+    return { id, total: result?.total ?? 0, wrong: result?.wrong ?? 0, uncertain: result?.uncertain ?? 0,
+      practiceTotal: 0, practiceWrong: 0 };
+  });
+  const topicDomains = new Map(topics.map(topic => [topic.id, topic.domainId]));
+  for (const item of classify(state.attempts, plan.day, bank).records) {
+    if (item.repeated) continue;
+    const row = rows.find(domain => domain.id === topicDomains.get(item.topicId));
+    row.total++;
+    if (!item.correct) row.wrong++;
+    else if (['guess', 'unsure'].includes(item.confidence) && !item.reasonApproved) row.uncertain++;
+  }
+  const imported = new Map((state.importedQuestions ?? []).filter(q => !q.verified).map(q => [q.id, q]));
+  const seen = new Set();
+  for (const item of state.attempts) {
+    const question = imported.get(item.questionId);
+    if (!question || item.day > plan.day || item.version !== question.version || seen.has(question.groupId)) continue;
+    seen.add(question.groupId);
+    const row = rows.find(domain => domain.id === importedDomainId(question));
+    if (!row || typeof item.correct !== 'boolean') continue;
+    row.practiceTotal++;
+    if (!item.correct) row.practiceWrong++;
+  }
+  const focusDomainId = plan.tasks[0]?.domainId || state.profile.focusDomain || domains[0].id;
+  const response = await fetch('/api/plan', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+    body: JSON.stringify({ mode: 'domain-plan', day: plan.day, minutes: Math.min(1440, plan.remainingMinutes), focusDomainId, domains: rows }),
+    signal: AbortSignal.timeout(30_000),
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error || 'AI 暂不可用，请稍后重试。');
+  const name = domains.find(domain => domain.id === result.recommendedDomainId)?.name;
+  if (!name || !result.todayTask || !result.nextFocus) throw new Error('AI 没有返回完整的学习规划。');
+  aiToken = token;
+  dialogMarkup('AI 学习规划', `<div class="stack">
+    <p><strong>当前优先知识域</strong>　${h(name)}</p>
+    <div><h3>今天怎么练</h3><p>${h(result.todayTask)}</p></div>
+    <div><h3>后续学习重点</h3><p>${h(result.nextFocus)}</p></div>
+    <button class="btn ghost" type="button" data-action="nav" data-id="today">回到今日训练计划</button>
+  </div>`);
+}
+
 function noteDialog(id, recall = false, domain = '') {
   const topic = topics.find(item => item.id === id);
   dialogMarkup(recall ? '记闭卷回忆' : '记学习笔记', `<p>${h(topic.name)}</p><form data-form="note" data-id="${h(id)}" data-domain="${h(domain)}" class="stack">
@@ -302,12 +382,14 @@ async function handleAction(action, id) {
       break;
     }
     case 'start': start(id); break;
+    case 'domain-practice':
     case 'source-practice': {
-      const next = sourcePractice(state, id).find(item => !item.done);
-      if (next) choose(next.question, 'practice', id);
+      const byDomain = action === 'domain-practice';
+      const next = sourcePractice(state, id, byDomain).find(item => !item.done);
+      if (next) choose(next.question, 'practice', id, byDomain);
       else {
         go('map');
-        tell('已完成该题源的首轮练习。');
+        tell('已完成这一组的首轮练习。');
       }
       break;
     }
@@ -335,6 +417,7 @@ async function handleAction(action, id) {
     case 'recall': requireStorage(); noteDialog(id, true); break;
     case 'ai': requireStorage(); feedbackDialog(id); break;
     case 'ai-plan': requireStorage(); practicePlanDialog(id); break;
+    case 'ai-domain-plan': requireStorage(); domainPlanDialog(); break;
     case 'open-ai-plan': openPracticePlan(id); break;
     case 'close-dialog': document.querySelector('#dialog').close(); restoreBytes = undefined; break;
     case 'pick-db': requireStorage(); document.querySelector('#backup-file').click(); break;
@@ -387,13 +470,12 @@ async function submit(form) {
     const file = data.get('bank');
     if (!(file instanceof File) || file.size === 0) throw new Error('请先选择题库文件。');
     const contents = await file.text();
-    let result;
-    await commit(next => {
-      result = importQuestions(contents, next.importedQuestions);
-      next.importedQuestions = result.items;
-    });
-    render();
-    tell(`导入 ${result.added} 道题，跳过 ${result.skipped} 道重复题。`);
+    await addQuestionBank(contents);
+    return;
+  }
+  if (action === 'import-transfer') {
+    requireStorage();
+    await addQuestionBank(await loadTransferredBank(get('code')));
     return;
   }
   if (action === 'quiz') {
@@ -423,6 +505,10 @@ async function submit(form) {
   }
   if (action === 'ai-plan') {
     await requestPracticePlan(id, get('token'));
+    return;
+  }
+  if (action === 'ai-domain-plan') {
+    await requestDomainPlan(get('token'));
     return;
   }
   if (action === 'check-ai-plan') {
@@ -483,7 +569,8 @@ async function run(operation, element) {
   try {
     await operation();
   } catch (error) {
-    const inline = document.querySelector('dialog[open] [data-dialog-error]');
+    const inline = element?.form?.querySelector('[data-dialog-error]')
+      || document.querySelector('dialog[open] [data-dialog-error]');
     const message = error?.name === 'TimeoutError' ? 'AI 请求超时，请稍后重试。' : error?.message || '操作未成功。';
     if (inline) inline.textContent = message;
     tell(message);
@@ -544,6 +631,18 @@ try {
   storageError = error?.message || 'SQLite 未能启动。请在支持本地文件系统的正常浏览窗口中打开。';
 }
 render();
+
+if (transferCode) {
+  run(async () => {
+    requireStorage();
+    try {
+      await addQuestionBank(await loadTransferredBank(transferCode));
+    } catch (error) {
+      importDialog();
+      throw error;
+    }
+  });
+}
 
 if (storage && import.meta.env.PROD && 'serviceWorker' in navigator) {
   const markOfflineReady = () => {

@@ -13,3 +13,8 @@
   for = "/sw.js"
   [headers.values]
     Cache-Control = "no-cache"
+
+[[redirects]]
+  from = "/add-question-bank"
+  to = "/index.html"
+  status = 200
