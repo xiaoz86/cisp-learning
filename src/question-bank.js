@@ -1,8 +1,9 @@
-import { questions, topics } from './content.js';
+import { domains, questions, topics } from './content.js';
 import { externalQuestions } from './external-practice.js';
 import { importedDomainId } from './question-domains.js';
 
 const topicById = new Map(topics.map(topic => [topic.id, topic]));
+const domainIds = new Set(domains.map(domain => domain.id));
 const keyPart = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,60}$/.test(value);
 const textField = (value, limit) => typeof value === 'string' && value.trim().length > 0 && value.length <= limit;
 const validYear = value => Number.isInteger(value) && value >= 1000 && value <= 9999;
@@ -42,9 +43,16 @@ export function validImportedQuestions(items) {
     && question.id === `local:${question.sourceId}:${question.originalId}`
     && question.groupId === `local:${question.sourceId}:${question.originalGroup}`
     && keyPart(question.sourceId) && keyPart(question.originalId) && keyPart(question.originalGroup)
-    && question.domainId === (topicById.get(question.topicId)?.domainId ?? '')
-    && validYear(question.year)
-    && textField(question.version, 60) && httpsUrl(question.sourceUrl) && textField(question.sourceLabel, 120))
+    && (question.topicId ? question.domainId === topicById.get(question.topicId)?.domainId
+      : question.domainId === '' || domainIds.has(question.domainId))
+    && (question.sourceType === 'document' ? question.year === null && question.sourceUrl === ''
+      : validYear(question.year) && httpsUrl(question.sourceUrl))
+    && (question.alsoIn === undefined || (Array.isArray(question.alsoIn) && question.alsoIn.every(ref =>
+      ref && keyPart(ref.sourceId) && keyPart(ref.originalId) && textField(ref.sourceLabel, 120)
+        && (ref.domainId === undefined || domainIds.has(ref.domainId))
+        && (ref.explanation === undefined || textField(ref.explanation, 2500)))))
+    && (question.referenceUrl === undefined || httpsUrl(question.referenceUrl))
+    && textField(question.version, 60) && textField(question.sourceLabel, 120))
     && new Set(items.map(question => question.id)).size === items.length;
 }
 
@@ -54,9 +62,14 @@ export function questionBank(state) {
 
 export function sourcePractice(state, sourceId, byDomain = false) {
   const answered = new Set(state.attempts.map(item => item.questionId));
-  return (state.importedQuestions ?? []).filter(q => (byDomain ? importedDomainId(q) : q.sourceId) === sourceId)
-    .sort((a, b) => a.originalId.localeCompare(b.originalId, undefined, { numeric: true }))
-    .map(question => ({ question, done: answered.has(question.id) }));
+  const rows = [];
+  for (const question of state.importedQuestions ?? []) {
+    const entry = byDomain || question.sourceId === sourceId ? question
+      : question.alsoIn?.find(ref => ref.sourceId === sourceId);
+    if (!entry || (byDomain && importedDomainId(question) !== sourceId)) continue;
+    rows.push({ question, originalId: entry.originalId, done: answered.has(question.id) });
+  }
+  return rows.sort((a, b) => a.originalId.localeCompare(b.originalId, undefined, { numeric: true }));
 }
 
 const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
@@ -81,15 +94,37 @@ export function importQuestions(text, existing = []) {
 
 function importBank(bank, existing) {
   const source = bank?.source;
-  if (!source || !validYear(source.year) || !keyPart(source.id) || !textField(source.name, 120)
-      || !textField(source.version, 60) || !httpsUrl(source.url)
+  const documentSource = source?.type === 'document';
+  if (!source || (documentSource ? source.year != null || source.url != null : !validYear(source.year) || !httpsUrl(source.url))
+      || !keyPart(source.id) || !textField(source.name, 120) || !textField(source.version, 60)
       || !Array.isArray(bank.questions) || bank.questions.length === 0) {
     throw new Error('请按模板填写题源名称、四位年份、版本、链接和题目。');
   }
   const merged = new Map(existing.map(question => [question.id, question]));
+  const slots = new Map();
+  for (const question of existing) {
+    if (question.sourceId === source.id) slots.set(question.originalId, question.id);
+    for (const ref of question.alsoIn ?? []) if (ref.sourceId === source.id) slots.set(ref.originalId, question.id);
+  }
   let added = 0;
   for (const [index, entry] of bank.questions.entries()) {
     const originalId = entry?.id;
+    const targetId = entry?.existingId ?? `local:${source.id}:${originalId}`;
+    if (slots.has(originalId) && slots.get(originalId) !== targetId) throw new Error(`题号 ${originalId} 与已保存内容冲突。`);
+    slots.set(originalId, targetId);
+    if (entry?.existingId !== undefined) {
+      const target = merged.get(targetId);
+      if (!documentSource || !keyPart(originalId) || !target || target.sourceId === source.id
+          || (entry.domainId !== undefined && !domainIds.has(entry.domainId))
+          || (entry.explanation !== undefined && !textField(entry.explanation, 2500)))
+        throw new Error(`第 ${index + 1} 题引用的已有题目无效，请导入完整题库。`);
+      const ref = target.alsoIn?.find(item => item.sourceId === source.id);
+      const membership = { sourceId: source.id, sourceLabel: source.name.trim(), originalId,
+        ...(entry.domainId && { domainId: entry.domainId }), ...(entry.explanation && { explanation: entry.explanation.trim() }) };
+      if (ref && Object.keys(membership).some(key => ref[key] !== membership[key])) throw new Error(`题号 ${originalId} 引用冲突。`);
+      if (!ref) merged.set(targetId, { ...target, alsoIn: [...(target.alsoIn ?? []), membership] });
+      continue;
+    }
     const originalGroup = entry?.group ?? originalId;
     const verified = entry?.reviewOnly !== true;
     const topicId = entry?.topicId ?? '';
@@ -97,18 +132,23 @@ function importBank(bank, existing) {
     const answer = rawAnswer === null ? null : Array.isArray(rawAnswer)
       ? rawAnswer.map(answerIndex).sort((a, b) => a - b) : answerIndex(rawAnswer);
     const usage = entry?.usage ?? 'practice';
-    const sourceUrl = entry?.url ?? source.url;
-    if (!keyPart(originalId) || !keyPart(originalGroup)
-        || !httpsUrl(sourceUrl) || !validContent({ ...entry, topicId, answer, usage, verified })) {
+    const sourceUrl = documentSource ? '' : entry?.url ?? source.url;
+    const domainId = topicById.get(topicId)?.domainId ?? entry?.domainId ?? '';
+    if (!keyPart(originalId) || !keyPart(originalGroup) || (entry.referenceUrl !== undefined && !httpsUrl(entry.referenceUrl))
+        || (!documentSource && !httpsUrl(sourceUrl)) || (entry?.domainId !== undefined
+          && (!domainIds.has(entry.domainId) || entry.domainId !== domainId))
+        || !validContent({ ...entry, topicId, answer, usage, verified })) {
       throw new Error(`第 ${index + 1} 题格式有误，请核对题号、考点、选项、答案和解析。`);
     }
     const question = {
       id: `local:${source.id}:${originalId}`, groupId: `local:${source.id}:${originalGroup}`,
       originalId, originalGroup, sourceId: source.id, topicId,
-      domainId: topicById.get(topicId)?.domainId ?? '', usage,
+      domainId, usage,
       prompt: entry.prompt.trim(), options: entry.options.map(option => option.trim()), answer,
       explanation: entry.explanation.trim(), sourceUrl, sourceLabel: source.name.trim(),
-      version: source.version.trim(), year: source.year, verified,
+      version: source.version.trim(), year: source.year ?? null, verified,
+      ...(documentSource ? { sourceType: 'document' } : {}),
+      ...(entry.referenceUrl && { referenceUrl: entry.referenceUrl }),
     };
     const previous = merged.get(question.id);
     if (previous) {

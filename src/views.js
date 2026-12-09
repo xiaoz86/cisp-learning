@@ -118,17 +118,21 @@ function quizView(quiz, state) {
   const multiple = Array.isArray(question.answer);
   const domain = domainName(importedDomainId(question));
   const subtitle = topic ? `${h(domain)} · ${h(topic.name)}` : domain ? h(domain) : '按来源练习';
+  const ref = question.alsoIn?.find(item => (quiz.byDomain ? item.domainId : item.sourceId) === quiz.practiceSource);
+  const provenance = question.sourceId || question.year
+    ? [ref && `${ref.sourceLabel} · ${ref.originalId}`, question.sourceLabel, question.year && `${question.year} 年`, question.originalId].filter(Boolean).join(' · ')
+    : question.origin || '自编模拟';
   const result = attempt?.correct === null ? '参考答案待核' : attempt?.correct ? '回答正确' : '本题待复盘';
   return `${heading(quiz.kind === 'retest' ? '换题复测' : quiz.kind === 'repeat' ? '错题重做' : '情境练习', subtitle)}
     <section class="panel quiz-panel">
-      <div class="panel-heading"><span class="pill">${question.year ? `${h(question.sourceLabel)} · ${h(question.year)} 年 · ${h(question.originalId)}` : h(question.origin || '自编模拟')} · ${multiple ? '多项选择' : question.options.length ? '单项选择' : '原题资料'}</span><button class="btn ghost tiny" data-action="end-quiz">${quiz.practiceSource ? '返回考试地图' : '返回今日练习'}</button></div>
+      <div class="panel-heading"><span class="pill">${h(provenance)} · ${multiple ? '多项选择' : question.options.length ? '单项选择' : '原题资料'}</span><button class="btn ghost tiny" data-action="end-quiz">${quiz.practiceSource ? '返回考试地图' : '返回今日练习'}</button></div>
       <h2 class="question-title">${h(question.prompt)}</h2>
       ${question.license ? `<p class="minitext muted">${h(question.publisher)} · ${h(question.translationNote)} ${source(question.sourceUrl, '原题')} · ${source(question.licenseUrl, question.license)}</p>` : ''}
       ${attempt ? `<div class="feedback ${attempt.correct === null ? '' : attempt.correct ? 'good' : 'bad'}"><h3>${result}</h3>
           <p>你的答案：${h(answerText(question, attempt.selected))} · 参考答案：${h(referenceAnswerText(question))}</p>
           ${topic ? `<p><strong>考察知识点</strong>　${h(topic.name)}${nextReview ? ` · 下次复习 ${h(nextReview.dueDay)}` : ''}</p>` : ''}
-          <p>${h(question.explanation)}</p><p class="minitext">${source(question.sourceUrl, question.sourceLabel)}${question.referenceUrl ? ' · ' + source(question.referenceUrl, '知识点依据') : ''}</p></div>
-          ${reviewEditor(attempt, helper, !question?.year && !question?.license)}
+          <p>${h(question.explanation)}</p>${ref?.explanation ? `<p>${h(ref.explanation)}</p>` : ''}<p class="minitext">${[source(question.sourceUrl, question.sourceLabel), source(question.referenceUrl, '知识点依据')].filter(Boolean).join(' · ')}</p></div>
+          ${reviewEditor(attempt, helper, !question.sourceId && !question.year && !question.license)}
           <div class="buttons"><button class="btn primary" ${quiz.practiceSource ? `data-action="${quiz.byDomain ? 'domain-practice' : 'source-practice'}" data-id="${h(quiz.practiceSource)}"` : 'data-action="start"'}>下一道</button><button class="btn ghost" data-action="nav" data-id="review">查看复盘</button></div>`
       : `<form data-form="quiz" class="stack">
           ${question.options.length ? `<fieldset class="rows"><legend>${multiple ? '选择所有正确答案' : '选择答案'}</legend>
@@ -203,7 +207,7 @@ export function reviewView(state) {
           ${snapshot ? `<p>选择：${h(snapshot.chosen)} · 参考答案：${h(snapshot.answer)}</p><p>${h(snapshot.explanation)} ${source(snapshot.sourceUrl, snapshot.sourceLabel)}</p>` : ''}
           ${question ? `<div class="buttons"><button class="btn ghost tiny" data-action="repeat" data-id="${h(question.id)}">重做本题</button></div>` : attempt.version ? `<p class="minitext muted">归档版本 ${h(attempt.version)}</p>` : ''}
           ${helper?.task ? `<p class="minitext muted">${h(helper.task)}</p>` : ''}
-          ${reviewEditor(attempt, helper, !question?.year && !question?.license)}</details>`;
+          ${reviewEditor(attempt, helper, !question?.sourceId && !question?.year && !question?.license)}</details>`;
       }).join('') : '<p class="muted">完成一次练习后，这里会显示错题、猜对题和复测结果。</p>'}</div>
     </section>
     <section class="panel"><div class="panel-heading"><h2>外部整卷成绩</h2><button class="btn ghost tiny" data-action="external" data-id="mocks">登记总分</button></div>
@@ -230,6 +234,9 @@ export function mapView(state, storageError) {
   const rows = evidence(state.attempts, dayKey(), bank);
   const imported = state.importedQuestions?.length ?? 0;
   const sources = new Map((state.importedQuestions ?? []).map(q => [q.sourceId, q.sourceLabel]));
+  for (const q of state.importedQuestions ?? []) {
+    for (const ref of q.alsoIn ?? []) sources.set(ref.sourceId, ref.sourceLabel);
+  }
   const mapped = (state.importedQuestions ?? []).filter(importedDomainId).length;
   return `${heading('考试地图', 'CISE / CISO · 2026 年 10 月版培训手册')}
     <div class="stack">

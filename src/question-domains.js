@@ -18,6 +18,8 @@ const patterns = {
 // Source labels at this level describe a likely domain, independently of answer review.
 export function importedDomainId(question) {
   if (question.domainId) return question.domainId;
+  const documentDomain = question.alsoIn?.find(ref => ref.domainId)?.domainId;
+  if (documentDomain) return documentDomain;
   if (!question.options.length) return '';
   const prompt = question.prompt.normalize('NFKC');
   // The title takes priority when the explanation introduces additional concepts.

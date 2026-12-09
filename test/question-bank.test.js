@@ -14,6 +14,31 @@ const example = {
   }],
 };
 
+test('a personal document reuses old answers, keeps its numbering and survives repeat imports', () => {
+  const documentBank = {
+    source: { type:'document', id:'word', name:'个人文档', version:'1' },
+    questions: [
+      { id:'1', existingId:'local:test:q1', domainId:'foundations', explanation:'文档补充说明。' },
+      { ...example.questions[0], id:'2', topicId:'', domainId:'networks', reviewOnly:true, answer:null, referenceUrl:'https://example.com/ref' },
+    ],
+  };
+  const old = importQuestions(JSON.stringify(example)).items;
+  const combined = JSON.stringify([example, documentBank]);
+  const updated = importQuestions(combined, old);
+  assert.deepEqual([updated.added, updated.items.length], [1, 2]);
+  assert.equal(old[0].alsoIn, undefined);
+  const state = { ...initialState(), importedQuestions:updated.items };
+  assert(validateState(state));
+  state.attempts = [{ questionId:old[0].id }];
+  assert.deepEqual(sourcePractice(state, 'word').map(row => [row.originalId, row.done]), [['1',true],['2',false]]);
+  assert.equal(sourcePractice(state, 'networks', true)[0].question.domainId, 'networks');
+  assert.equal(updated.items[1].year, null);
+  assert.deepEqual(importQuestions(combined, updated.items).items, updated.items);
+  assert.throws(() => importQuestions(JSON.stringify(documentBank)), /引用/);
+  documentBank.questions[0].id = '2';
+  assert.throws(() => importQuestions(JSON.stringify(documentBank), old), /冲突/);
+});
+
 test('original practice and retests are available across every knowledge domain', () => {
   for (const domain of domains) {
     assert(questions.some(q => q.domainId === domain.id && q.usage === 'practice'), domain.id);
