@@ -2,6 +2,7 @@ const cacheName = 'cisp-app-__CACHE_VERSION__';
 const precache = __PRECACHE__;
 
 self.addEventListener('install', event => {
+  self.skipWaiting();
   event.waitUntil(
     caches.open(cacheName).then(cache =>
       cache.addAll(precache.map(url => new Request(url, { cache: 'reload' })))
@@ -23,8 +24,9 @@ self.addEventListener('fetch', event => {
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
   if (request.mode === 'navigate' && url.pathname === '/') {
-    event.respondWith(caches.open(cacheName).then(cache => cache.match('/'))
-      .then(response => response ?? fetch(request)));
+    event.respondWith(
+      fetch(request).catch(() => caches.open(cacheName).then(cache => cache.match('/')))
+    );
     return;
   }
   if (precache.includes(url.pathname)) {

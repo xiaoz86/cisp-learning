@@ -5,6 +5,7 @@ import { assessmentView } from './assessment-view.js';
 import { answerText, classify, dayKey, gradeAnswer, nextQuestion, referenceAnswerText } from './learning.js';
 import { initialState, validateState } from './state.js';
 import { importQuestions, questionBank, sourcePractice, validSelection } from './question-bank.js';
+import defaultBank from './default-bank.json';
 import { loadTransferredBank } from './question-transfer.js';
 import { importedDomainId } from './question-domains.js';
 import { dailyPlan } from './daily-plan.js';
@@ -14,7 +15,9 @@ import { chrome, h, mapView, reviewView, todayView } from './views.js';
 const app = document.querySelector('#app');
 const transferCode = location.pathname === '/add-question-bank' ? location.hash.slice(1) : '';
 if (transferCode) history.replaceState(null, '', '/');
-let state = initialState();
+const defaultBankText = JSON.stringify(defaultBank);
+const defaultImportedQuestions = importQuestions(defaultBankText).items;
+let state = { ...initialState(), importedQuestions: defaultImportedQuestions };
 let storage;
 let storageError = '';
 let offlineReady = false;
@@ -623,7 +626,19 @@ document.addEventListener('visibilitychange', () => {
 
 try {
   storage = await openStorage(validateState);
-  state = (await storage.read()) ?? initialState();
+  const saved = await storage.read();
+  if (saved) {
+    const merged = importQuestions(defaultBankText, saved.importedQuestions ?? []);
+    if (merged.items.length !== (saved.importedQuestions?.length ?? 0)
+        || JSON.stringify(merged.items) !== JSON.stringify(saved.importedQuestions)) {
+      saved.importedQuestions = merged.items;
+      await storage.save(saved);
+    }
+    state = saved;
+  } else {
+    state = { ...initialState(), importedQuestions: defaultImportedQuestions };
+    await storage.save(state);
+  }
   if (!validateState(state)) throw new Error('本地学习数据格式无法识别。');
 } catch (error) {
   storage?.close();
