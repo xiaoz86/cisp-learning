@@ -20,9 +20,6 @@ function verifySchema(connection) {
 }
 
 async function open() {
-  if (!navigator.storage?.getDirectory || !self.FileSystemFileHandle?.prototype.createSyncAccessHandle) {
-    throw new Error('当前浏览器环境无法使用本地数据库。请从 HTTPS 或本机 localhost，在普通浏览窗口打开。');
-  }
   if (navigator.locks) {
     await new Promise((resolve, reject) => {
       navigator.locks.request('cisp-learning-db', { ifAvailable: true }, lock => {
@@ -37,14 +34,15 @@ async function open() {
     });
   }
   sqlite = await initSqlite({ locateFile: () => wasmUrl });
-  let pool;
-  try {
-    pool = await sqlite.installOpfsSAHPoolVfs({ directory: '.cisp-learning' });
-  } catch (error) {
-    if (error.name === 'NoModificationAllowedError') throw new Error(busyMessage);
-    throw new Error('无法打开设备上的学习库，请检查浏览器的存储权限和可用空间。' + error.message);
+  if (navigator.storage?.getDirectory && self.FileSystemFileHandle?.prototype.createSyncAccessHandle) {
+    try {
+      const pool = await sqlite.installOpfsSAHPoolVfs({ directory: '.cisp-learning' });
+      db = new pool.OpfsSAHPoolDb('/learning.db');
+    } catch (error) {
+      if (error.name === 'NoModificationAllowedError') throw new Error(busyMessage);
+    }
   }
-  db = new pool.OpfsSAHPoolDb('/learning.db');
+  db ??= new sqlite.oo1.DB(':memory:', 'ct');
   db.exec('PRAGMA trusted_schema=OFF');
   db.transaction(() => {
     if (db.selectValue('PRAGMA application_id') === 0 &&
