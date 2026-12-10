@@ -8,7 +8,8 @@ import { importQuestions, questionBank, sourcePractice, validSelection } from '.
 import defaultBank from './default-bank.json';
 import { loadTransferredBank } from './question-transfer.js';
 import { importedDomainId } from './question-domains.js';
-import { dailyPlan } from './daily-plan.js';
+import { dailyPlan, latestDiagnostic, nextDiagnosticOrder } from './daily-plan.js';
+import { answerMiniMock, createMiniMock } from './mini-mock.js';
 import { openStorage } from './storage.js';
 import { chrome, h, mapView, reviewView, todayView } from './views.js';
 
@@ -23,6 +24,8 @@ let storageError = '';
 let offlineReady = false;
 let view = 'today';
 let reportId = '';
+let miniMockReportId = '';
+let assessmentTab = '';
 let trainingDomain = '';
 let quiz;
 let aiToken = '';
@@ -48,7 +51,7 @@ function render(focus = false) {
   const openDetails = [...app.querySelectorAll('main details[open][id]')].map(node => node.id);
   app.innerHTML = chrome(view, storageStatus());
   const content = document.querySelector('#content');
-  content.innerHTML = view === 'assessment' ? assessmentView(state, reportId, trainingDomain, storageError)
+  content.innerHTML = view === 'assessment' ? assessmentView(state, reportId, trainingDomain, storageError, { tab: assessmentTab, miniMockReportId })
     : view === 'map' ? mapView(state, storageError) : view === 'review' ? reviewView(state) : todayView(state, quiz, storageError);
   for (const id of openDetails) {
     const detail = document.getElementById(id);
@@ -72,6 +75,8 @@ function go(destination) {
   if (!['today', 'map', 'review', 'assessment'].includes(destination)) return;
   quiz = undefined;
   reportId = '';
+  miniMockReportId = '';
+  assessmentTab = '';
   trainingDomain = '';
   view = destination;
   render(true);
@@ -304,8 +309,7 @@ function domainPlanDialog() {
 async function requestDomainPlan(token) {
   const bank = questionBank(state);
   const plan = dailyPlan(state, dayKey(), bank);
-  const session = (state.assessments ?? []).findLast(item => item.completedDay && item.completedDay <= plan.day);
-  const baseline = assessmentReport(session)?.domains ?? [];
+  const baseline = latestDiagnostic(state, plan.day)?.report?.domains ?? [];
   const rows = domains.map(({ id }) => {
     const result = baseline.find(item => item.domainId === id);
     return { id, total: result?.total ?? 0, wrong: result?.wrong ?? 0, uncertain: result?.uncertain ?? 0,
@@ -367,7 +371,49 @@ async function handleAction(action, id) {
         const session = createAssessment(next, dayKey());
         (next.assessments ??= []).push(session);
       });
-      go('assessment');
+      quiz = undefined;
+      reportId = '';
+      miniMockReportId = '';
+      trainingDomain = '';
+      assessmentTab = 'baseline';
+      view = 'assessment';
+      render(true);
+      break;
+    case 'assessment-tab':
+      assessmentTab = id === 'mini-mock' ? 'mini-mock' : 'baseline';
+      trainingDomain = '';
+      render(true);
+      break;
+    case 'assessment-tab-open':
+      quiz = undefined;
+      reportId = '';
+      miniMockReportId = '';
+      trainingDomain = '';
+      assessmentTab = 'baseline';
+      view = 'assessment';
+      render(true);
+      break;
+    case 'mini-mock-open':
+      quiz = undefined;
+      reportId = '';
+      miniMockReportId = '';
+      trainingDomain = '';
+      assessmentTab = 'mini-mock';
+      view = 'assessment';
+      render(true);
+      break;
+    case 'mini-mock-start':
+      await commit(next => {
+        const session = createMiniMock(next, dayKey());
+        (next.miniMocks ??= []).push(session);
+      });
+      quiz = undefined;
+      reportId = '';
+      miniMockReportId = '';
+      trainingDomain = '';
+      assessmentTab = 'mini-mock';
+      view = 'assessment';
+      render(true);
       break;
     case 'assessment-focus':
       if (id && !domains.some(d => d.id === id)) throw new Error('请选择有效的学习域。');
@@ -464,8 +510,34 @@ async function submit(form) {
       if (session.completedDay) {
         session.attemptCountAtCompletion = next.attempts.length;
         session.noteCountAtCompletion = next.notes.length;
+        session.completedOrder = nextDiagnosticOrder(next);
       }
     });
+    assessmentTab = 'baseline';
+    render(true);
+    return;
+  }
+  if (action === 'mini-mock-answer') {
+    if (!data.has('answer') || !data.has('confidence')) throw new Error('请先选择答案和把握程度。');
+    let completedNow = false;
+    await commit(next => {
+      const session = next.miniMocks?.find(s => s.id === id);
+      if (!session) throw new Error('未找到当前阶段小模考记录。');
+      answerMiniMock(session, form.dataset.question, Number(get('answer')), get('confidence'), common.day);
+      if (session.completedDay) {
+        completedNow = true;
+        session.attemptCountAtCompletion = next.attempts.length;
+        session.noteCountAtCompletion = next.notes.length;
+        session.completedOrder = nextDiagnosticOrder(next);
+        next.profile.focusDomain = '';
+      }
+    });
+    assessmentTab = 'mini-mock';
+    if (completedNow) {
+      miniMockReportId = id;
+      trainingDomain = '';
+      tell('阶段小模考已交卷，已根据本次表现更新薄弱域训练优先级。');
+    }
     render(true);
     return;
   }
@@ -593,13 +665,19 @@ app.addEventListener('submit', event => {
   run(() => submit(event.target), event.submitter);
 });
 app.addEventListener('change', event => {
-  if (event.target.id === 'assessment-history' || event.target.id === 'training-domain') {
+  if (event.target.id === 'assessment-history' || event.target.id === 'training-domain' || event.target.id === 'mini-mock-history') {
     if (event.target.id === 'training-domain') {
       trainingDomain = event.target.value;
       render();
       document.getElementById('training-domain')?.focus({ preventScroll: true });
+    } else if (event.target.id === 'mini-mock-history' && event.target.value) {
+      miniMockReportId = event.target.value;
+      assessmentTab = 'mini-mock';
+      trainingDomain = '';
+      render(true);
     } else if (event.target.value) {
       reportId = event.target.value;
+      assessmentTab = 'baseline';
       trainingDomain = '';
       render(true);
     }
@@ -614,7 +692,7 @@ app.addEventListener('change', event => {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const backup = await storage.inspectDb(bytes);
     restoreBytes = bytes;
-    dialogMarkup('确认恢复 SQLite 备份', `<p>备份时间 ${h(new Date(backup.exportedAt ?? backup.savedAt).toLocaleString('zh-CN'))}，包含 ${backup.state.attempts.length} 次练习作答、${backup.state.assessments?.length ?? 0} 次摸底、${backup.state.notes.length} 条笔记、${(backup.state.importedQuestions ?? []).length} 道导入题。</p>
+    dialogMarkup('确认恢复 SQLite 备份', `<p>备份时间 ${h(new Date(backup.exportedAt ?? backup.savedAt).toLocaleString('zh-CN'))}，包含 ${backup.state.attempts.length} 次练习作答、${backup.state.assessments?.length ?? 0} 次摸底${backup.state.miniMocks?.length ? `、${backup.state.miniMocks.length} 次阶段模考` : ''}、${backup.state.notes.length} 条笔记、${(backup.state.importedQuestions ?? []).length} 道导入题。</p>
       <p>恢复将替换此设备现有练习数据。</p><div class="buttons"><button class="btn primary" data-action="restore-db">确认恢复</button><button class="btn ghost" data-action="close-dialog">取消</button></div>`);
   });
 });

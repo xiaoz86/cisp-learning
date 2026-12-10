@@ -1,6 +1,7 @@
 import { validImportedQuestions, validSelection } from './question-bank.js';
 import { domains } from './content.js';
 import { localDay, validAssessment } from './assessment.js';
+import { validMiniMock } from './mini-mock.js';
 
 export function initialState() {
   return {
@@ -15,6 +16,7 @@ export function initialState() {
     importedQuestions: [],
     aiTasks: [],
     assessments: [],
+    miniMocks: [],
   };
 }
 
@@ -68,13 +70,24 @@ function completionCountValid(count, session, records) {
     && count >= 0 && count <= records?.length);
 }
 
+function orderValid(order, session) {
+  return order === undefined || (session.completedDay !== null && Number.isInteger(order) && order > 0);
+}
+
 export function validateState(state) {
   return state?.version === 1 && profileValid(state.profile)
     && (state.assessments === undefined || (listValid(state.assessments, validAssessment)
       && state.assessments.every((session, i) => (session.completedDay !== null || i === state.assessments.length - 1)
         && completionCountValid(session.attemptCountAtCompletion, session, state.attempts)
         && completionCountValid(session.noteCountAtCompletion, session, state.notes)
+        && orderValid(session.completedOrder, session)
         && (session.repeat === undefined || session.repeat === (i > 0)))))
+    && (state.miniMocks === undefined || (listValid(state.miniMocks, validMiniMock)
+      && state.miniMocks.every((session, i) => (session.completedDay !== null || i === state.miniMocks.length - 1)
+        && (i === 0 || session.milestone > state.miniMocks[i - 1].milestone)
+        && completionCountValid(session.attemptCountAtCompletion, session, state.attempts)
+        && completionCountValid(session.noteCountAtCompletion, session, state.notes)
+        && orderValid(session.completedOrder, session))))
     && (state.importedQuestions === undefined || validImportedQuestions(state.importedQuestions))
     && (state.aiTasks === undefined || listValid(state.aiTasks, item => localDay(item.day)
       && texts(item, ['topicId', 'task', 'question', 'explanation'])

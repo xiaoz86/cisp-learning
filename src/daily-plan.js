@@ -1,6 +1,7 @@
 import { topics } from './content.js'
 import { assessmentReport } from './assessment.js'
 import { addDays, classify, dayKey, evidence } from './learning.js'
+import { miniMockReport } from './mini-mock.js'
 import { questionBank } from './question-bank.js'
 
 const intervals = [3, 7, 14, 30]
@@ -43,14 +44,40 @@ function reasonText(reason) {
   }[reason]
 }
 
-function latestAssessment(sessions, asOf) {
+export function nextDiagnosticOrder(state) {
+  const all = [...(state?.assessments ?? []), ...(state?.miniMocks ?? [])]
+  return 1 + all.reduce((max, s) => Math.max(max, Number.isInteger(s?.completedOrder) ? s.completedOrder : 0), 0)
+}
+
+export function latestDiagnostic(state, asOf = dayKey()) {
   let latest = null
-  for (const session of sessions ?? []) {
-    if (session.completedDay && session.completedDay <= asOf && (!latest || session.completedDay >= latest.completedDay)) {
-      latest = session
+  const consider = (session, kind) => {
+    if (!session?.completedDay || session.completedDay > asOf) return
+    if (!latest) {
+      latest = { session, kind }
+      return
     }
+    if (session.completedDay !== latest.session.completedDay) {
+      if (session.completedDay > latest.session.completedDay) latest = { session, kind }
+      return
+    }
+    const order = session.completedOrder ?? 0
+    const prevOrder = latest.session.completedOrder ?? 0
+    if (order !== prevOrder) {
+      if (order > prevOrder) latest = { session, kind }
+      return
+    }
+    const count = session.attemptCountAtCompletion ?? 0
+    const prevCount = latest.session.attemptCountAtCompletion ?? 0
+    if (count >= prevCount) latest = { session, kind }
   }
-  return latest
+  for (const session of state?.assessments ?? []) consider(session, 'assessment')
+  for (const session of state?.miniMocks ?? []) consider(session, 'mini-mock')
+  if (!latest) return null
+  return {
+    ...latest,
+    report: latest.kind === 'mini-mock' ? miniMockReport(latest.session) : assessmentReport(latest.session),
+  }
 }
 
 function afterSubmission(day, index, completedDay, countAtCompletion = 0) {
@@ -64,16 +91,17 @@ function afterSubmission(day, index, completedDay, countAtCompletion = 0) {
 export function dailyPlan(state, asOf = dayKey(), bank = questionBank(state), domainId = null) {
   const { records, seenGroups } = classify(state.attempts, asOf, bank)
   const dates = reviewDates(records)
-  const baseline = latestAssessment(state.assessments, asOf)
+  const diagnostic = latestDiagnostic(state, asOf)
+  const baseline = diagnostic?.session ?? null
   const priorities = new Map()
   const attemptIndices = new Map()
   const isLaterAttempt = (day, id) => afterSubmission(day, attemptIndices.get(id), baseline.completedDay, baseline.attemptCountAtCompletion)
-  if (baseline) {
+  if (diagnostic) {
     state.attempts.forEach((attempt, i) => attemptIndices.set(attempt.id, i))
-    for (const domain of assessmentReport(baseline).domains) {
+    for (const domain of diagnostic.report.domains) {
       for (const topic of domain.topicStats) {
         priorities.set(topic.id, {
-          id: baseline.id, day: baseline.completedDay, rank: priorities.size,
+          id: baseline.id, kind: diagnostic.kind, day: baseline.completedDay, rank: priorities.size,
           priority: topic.wrong ? 'repair' : 'verify', wrong: topic.wrong, uncertain: topic.uncertain,
         })
       }
@@ -166,11 +194,12 @@ export function dailyPlan(state, asOf = dayKey(), bank = questionBank(state), do
     if (availability === 'no-independent-question') message = '缺少可用独立题，先读依据并闭卷复述。复测仍待验证。'
     if (availability === 'short-budget') message = '剩余时间适合闭卷说出判断依据，下次用未见题验证。'
     if (item.assessment) {
-      const { day, wrong, uncertain } = item.assessment
+      const { day, wrong, uncertain, kind: sourceKind } = item.assessment
       const results = []
       if (wrong) results.push(`答错 ${wrong} 题`)
       if (uncertain) results.push(`有 ${uncertain} 题选对，但作答时尚未确定`)
-      message = `${day} 摸底中，这个考点${results.join('，')}。${message}`
+      const sourceLabel = sourceKind === 'mini-mock' ? '阶段模考' : '摸底'
+      message = `${day} ${sourceLabel}中，这个考点${results.join('，')}。${message}`
     }
     if (item.focused) message = `你选择了优先学习这个领域。${message}`
     tasks.push({ ...item, kind, question, availability, minutes, message })

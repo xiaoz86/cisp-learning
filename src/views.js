@@ -4,6 +4,7 @@ import { importedDomainId } from './question-domains.js';
 import { dailyPlan } from './daily-plan.js';
 import { externalQuestions } from './external-practice.js';
 import { answerText, causeLabels, dayKey, evidence, referenceAnswerText, reviewGuidance, weeklyReport } from './learning.js';
+import { MINI_MOCK_INTERVAL, miniMockStatus } from './mini-mock.js';
 
 export const h = value => String(value ?? '').replace(/[&<>"']/g, character => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -23,7 +24,7 @@ const registry = 'https://www.itsec.gov.cn/ryzc/rsqsxz/sqjg/202603/t20260317_251
 const notices = 'https://www.itsec.gov.cn/ryzc/kbtz/';
 const historical = 'https://www.itsec.gov.cn/ryzc/rsqsxz/ccc/201707/P020170713504465199228.pdf#page=8';
 const brand = `<div class="brand"><img src="/icon-192.png" alt=""><div><strong>CISP 研习室</strong></div></div>`;
-const pages = [['today', '◈', '今日练习'], ['assessment', '◎', '能力摸底'], ['map', '▦', '考试地图'], ['review', '≡', '复盘与计划']];
+const pages = [['today', '◈', '今日练习'], ['assessment', '◎', '摸底与模考'], ['map', '▦', '考试地图'], ['review', '≡', '复盘与计划']];
 
 export function chrome(view, status) {
   return `<div class="shell">
@@ -74,6 +75,14 @@ export function todayView(state, quiz, storageError) {
   const heroBody = next?.kind === 'review' ? h(preferred?.name) + ' · 用一道独立新题验证理解。'
     : next?.question ? '做一道情境题，答完查看依据。' : '回看最近的错题，或登记你在外部平台完成的练习。';
   const latestTest = state.assessments?.at(-1);
+  const mockStatus = miniMockStatus(state, dayKey());
+  const mockBanner = mockStatus.active
+    ? `<section class="panel mini-mock-banner"><div><h2>21 天阶段小模考 · 进行中</h2><p class="muted">第 ${mockStatus.active.milestone / MINI_MOCK_INTERVAL} 期阶段小模考已保存 ${mockStatus.active.answers.length} / ${mockStatus.active.items.length} 题，随时可继续完成。</p></div>
+        <button class="btn primary" data-action="mini-mock-open">继续小模考</button></section>`
+    : mockStatus.unlocked
+      ? `<section class="panel mini-mock-banner"><div><h2>21 天阶段小模考 · 已解锁</h2><p class="muted">累计练习已满 ${mockStatus.unlockedMilestone} 天！完成 14 域 28 题小模考，检验阶段成果并更新薄弱域优先级。</p></div>
+          <div class="buttons" style="margin-top:0"><button class="btn primary" data-action="mini-mock-start" ${storageError ? 'disabled' : ''}>开始小模考</button><button class="btn ghost" data-action="mini-mock-open">查看详情</button></div></section>`
+      : '';
   return `${heading('今日练习', exam + '2027 备考 · 14 个知识域')}${banner}
     <section class="hero" aria-labelledby="hero-title">
       <div class="hero-copy"><div class="eyebrow">${next?.kind === 'review' ? '间隔复测' : '情境练习'}</div>
@@ -82,8 +91,9 @@ export function todayView(state, quiz, storageError) {
       </div>
       <div class="orbit" aria-hidden="true"><i style="--size:122px"></i><i style="--size:171px"></i><i style="--size:223px"></i><i style="--size:276px"></i><b>14</b><em></em><em></em></div>
     </section>
+    ${mockBanner}
     <section class="panel assessment-entry"><div><h2>能力摸底</h2><p class="muted">${latestTest?.completedDay ? '查看 14 个域的表现，调整优先学习域。' : latestTest ? `已保存 ${latestTest.answers.length} / ${latestTest.questionIds.length} 题，继续上次的测验。` : '每个知识域做两道题，找出该从哪里开始学。'}</p></div>
-      <button class="btn ghost" data-action="nav" data-id="assessment">${latestTest?.completedDay ? '查看摸底报告' : latestTest ? '继续摸底' : '进入摸底'}</button></section>
+      <button class="btn ghost" data-action="assessment-tab-open">${latestTest?.completedDay ? '查看摸底报告' : latestTest ? '继续摸底' : '进入摸底'}</button></section>
     <div class="dashboard">
       <section class="panel"><div class="panel-heading"><h2>今日训练计划</h2><small>${plan.plannedMinutes} / ${plan.remainingMinutes} 分钟</small></div>
         <div class="buttons"><button class="btn ghost tiny" data-action="ai-domain-plan" ${storageError ? 'disabled' : ''}>AI 学习规划</button></div>
@@ -103,6 +113,9 @@ export function todayView(state, quiz, storageError) {
         ${metrics([[answerCount,'今日作答'],[current.reduce((sum, row) => sum+count(row.total),0),'累计独立题'],[due,'到期专项']])}
         <div class="progress-line"><strong>知识域作答覆盖</strong><span>${coverage} / ${domains.length}</span></div>
         <progress value="${coverage}" max="${domains.length}" aria-label="知识域作答覆盖"></progress>
+        <div class="progress-line" style="margin-top:12px"><strong>21 天阶段小模考</strong><span>${mockStatus.active ? '作答中' : mockStatus.unlocked ? '待参加' : `${mockStatus.cycleDays} / ${MINI_MOCK_INTERVAL} 天`}</span></div>
+        <progress value="${mockStatus.cycleDays}" max="${MINI_MOCK_INTERVAL}" aria-label="21天阶段小模考进度"></progress>
+        <p class="minitext muted">累计练习 ${mockStatus.totalDays} 天${mockStatus.active || mockStatus.unlocked ? `，第 ${mockStatus.nextCycle} 期小模考已就绪。` : `，再练 ${mockStatus.remainingDays} 天出现第 ${mockStatus.nextCycle} 期小模考。`}</p>
         ${storageError ? '<p class="minitext muted">学习库暂未读取。</p>' : `<p class="minitext muted">本机共 ${bank.length} 道题，含 ${state.importedQuestions?.length ?? 0} 道本机导入题。</p>
         ${state.importedQuestions?.length ? '' : '<button class="btn ghost tiny" data-action="import-questions">导入本机题库</button>'}`}
       </section>
