@@ -24,7 +24,7 @@ const registry = 'https://www.itsec.gov.cn/ryzc/rsqsxz/sqjg/202603/t20260317_251
 const notices = 'https://www.itsec.gov.cn/ryzc/kbtz/';
 const historical = 'https://www.itsec.gov.cn/ryzc/rsqsxz/ccc/201707/P020170713504465199228.pdf#page=8';
 const brand = `<div class="brand"><img src="/icon-192.png" alt=""><div><strong>CISP 研习室</strong></div></div>`;
-const pages = [['today', '◈', '今日练习'], ['assessment', '◎', '摸底与模考'], ['map', '▦', '考试地图'], ['review', '≡', '复盘与计划']];
+const pages = [['today', '◈', '今日练习'], ['assessment', '◎', '能力评估'], ['map', '▦', '考试地图'], ['review', '≡', '复盘与计划']];
 
 export function chrome(view, status) {
   return `<div class="shell">

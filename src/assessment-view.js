@@ -201,7 +201,7 @@ function miniMockView(state, mockStatus, miniMockReportId, trainingDomain) {
 }
 
 export function assessmentView(state, reportId, trainingDomain, storageError, options = {}) {
-  if (storageError) return heading('摸底与模考', '需要打开本机学习库才能保存测试。') + `<p role="alert" class="banner-error">${h(storageError)}</p>`;
+  if (storageError) return heading('能力评估', '需要打开本机学习库才能保存测试。') + `<p role="alert" class="banner-error">${h(storageError)}</p>`;
   const { tab = '', miniMockReportId = '' } = options;
   const mockStatus = miniMockStatus(state, dayKey());
   const activeTab = tab === 'baseline' || tab === 'mini-mock'
